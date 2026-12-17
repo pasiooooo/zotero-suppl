@@ -1,0 +1,43 @@
+.outline-view {
+  --suppl-outline-guide: color-mix(in srgb, var(--fill-secondary, CanvasText) 28%, transparent);
+  --suppl-outline-current: color-mix(in srgb, var(--accent-blue50, Highlight) 13%, transparent);
+}
+.outline-view ul li > .item { position: relative; }
+.outline-view ul li > .item > .title { border-radius: 4px; }
+.outline-view ul li > .item.active > .title {
+  background: var(--suppl-outline-current);
+  font-weight: 650;
+  outline: 2px solid var(--accent-blue50, Highlight);
+  outline-offset: -1px;
+}
+.outline-view li:has(> .children .item.active) > .item:not(.active) > .title {
+  background: color-mix(in srgb, var(--accent-blue50, Highlight) 5%, transparent);
+  font-weight: 600;
+}
+.outline-view ul li > .children {
+  border-inline-start: 1px solid var(--suppl-outline-guide);
+  margin-inline-start: 8px;
+  padding-inline-start: 7px;
+}
+.outline-view .children > ul > li > .item::before {
+  content: "";
+  position: absolute;
+  inset-inline-start: -8px;
+  inset-block-start: 50%;
+  inline-size: 8px;
+  border-block-start: 1px solid var(--suppl-outline-guide);
+  pointer-events: none;
+}
+.outline-view:focus-visible .item.active > .title { outline-width: 3px; }
+.sidebar-toolbar .end:has(> .suppl-outline-toggle) { display: flex; align-items: center; }
+.sidebar-toolbar .suppl-outline-toggle { flex: 0 0 28px; inline-size: 28px; block-size: 28px; padding: 6px; margin-inline-start: 4px; }
+.sidebar-toolbar .suppl-outline-toggle svg { display: block; }
+.sidebar-toolbar .suppl-outline-toggle[aria-pressed="true"] { background: color-mix(in srgb, var(--accent-blue50, Highlight) 13%, transparent); }
+@media (prefers-reduced-motion: reduce) {
+  .outline-view, .outline-view * { scroll-behavior: auto; transition: none; }
+}
+@media (forced-colors: active) {
+  .outline-view { --suppl-outline-guide: GrayText; }
+  .outline-view li > .item.active > .title { background: Highlight; color: HighlightText; outline-color: Highlight; }
+  .outline-view li:has(> .children .item.active) > .item:not(.active) > .title { background: Canvas; color: CanvasText; }
+}

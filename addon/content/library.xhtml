@@ -1,0 +1,51 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<?xml-stylesheet href="chrome://global/skin/" type="text/css"?>
+<window xmlns="http://www.mozilla.org/keymaster/gatekeeper/there.is.only.xul"
+        xmlns:html="http://www.w3.org/1999/xhtml" title="Zotero Suppl · 全局材料">
+  <script src="chrome://zotero-suppl/content/library.js"/>
+  <html:link rel="stylesheet" href="chrome://zotero-suppl/content/ui.css"/>
+  <html:main class="suppl-surface suppl-page">
+    <html:header class="suppl-page-header">
+      <html:div class="suppl-heading">
+        <html:img src="chrome://zotero-suppl/content/icon.svg" alt=""/>
+        <html:div>
+          <html:h1 id="scope-title">附件管理</html:h1>
+          <html:p id="scope-label" class="suppl-lead" data-suppl-l10n-aria-description="此窗口只管理打开时选定的范围。"/>
+        </html:div>
+      </html:div>
+      <html:div class="suppl-actions">
+        <html:span id="selection-count" aria-live="polite"/>
+        <html:button id="locate" disabled="disabled"><html:span data-icon="locate"/><html:span data-suppl-l10n="定位">定位</html:span></html:button>
+        <html:button id="classify-selected" disabled="disabled"><html:span data-icon="classify"/><html:span data-suppl-l10n="识别所选">识别所选</html:span></html:button>
+        <html:button id="export-selected" class="suppl-primary" disabled="disabled"><html:span data-icon="export"/><html:span data-suppl-l10n="导出所选附件">导出所选附件</html:span></html:button>
+      </html:div>
+    </html:header>
+    <html:div class="suppl-toolbar">
+      <html:label class="suppl-search" for="search"><html:span data-icon="search"/><html:input id="search" type="search" data-suppl-l10n-aria-label="检索标题或作者" data-suppl-l10n-placeholder="检索标题或作者"/></html:label>
+      <html:span class="suppl-filter">
+        <html:select id="library" data-suppl-l10n-aria-label="资料库"/>
+        <html:span data-icon="disclosure"/>
+      </html:span>
+      <html:span class="suppl-filter">
+        <html:select id="type" data-suppl-l10n-aria-label="材料类型"/>
+        <html:span data-icon="disclosure"/>
+      </html:span>
+      <html:label class="suppl-filter-toggle" for="hide-main-only"><html:input id="hide-main-only" type="checkbox"/><html:span data-suppl-l10n="仅看补充">仅看补充</html:span></html:label>
+      <html:button id="refresh" data-suppl-l10n-aria-label="刷新材料列表"><html:span data-icon="refresh"/><html:span data-suppl-l10n="刷新">刷新</html:span></html:button>
+    </html:div>
+    <html:div class="suppl-results">
+      <html:p id="status" role="status" aria-live="polite"/>
+      <html:button id="expand-all" class="suppl-plain"><html:span data-icon="expand-all"/><html:span data-suppl-l10n="展开全部">展开全部</html:span></html:button>
+    </html:div>
+    <html:table class="suppl-materials" data-suppl-l10n-aria-label="含材料的父条目" data-suppl-l10n-aria-description="展开条目即可调整附件类型。">
+      <html:thead><html:tr>
+        <html:th scope="col"><html:label class="suppl-selection"><html:input id="select-all" type="checkbox" data-suppl-l10n-aria-label="全选或取消当前筛选的条目"/></html:label></html:th>
+        <html:th scope="col" data-suppl-l10n="文献">文献</html:th>
+        <html:th scope="col" data-suppl-l10n="资料库">资料库</html:th>
+        <html:th scope="col" data-suppl-l10n="附件类型">附件类型</html:th>
+      </html:tr></html:thead>
+      <html:tbody id="materials"/>
+    </html:table>
+    <html:div id="suppl-tip" role="tooltip" hidden="hidden"/>
+  </html:main>
+</window>

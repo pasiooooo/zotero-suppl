@@ -1,0 +1,27 @@
+# Zotero Suppl Changelog
+
+[English](#english) · [简体中文](#简体中文)
+
+## [0.3.1] · 2026-12-17
+
+### English
+
+First public release for Zotero 10.0.7 through 10.x. Download the `.xpi` under **Assets** in [Release v0.3.1](https://github.com/pasiooooo/zotero-suppl/releases/tag/v0.3.1).
+
+- Scroll from a paper into its supplementary PDFs. Jump between files in the outline and keep annotations on the PDF they belong to.
+- Identify attachments in batches, adjust types next to each filename and export the paper’s files into a folder named after its citation key.
+- See the type suffix even on long filenames. Hover over a button or focus it with Tab for help. Choose **Read separately** to open just one PDF.
+- Preview filename rules and see input errors next to the setting you’re editing. The interface supports English and Simplified Chinese.
+
+**Upgrading** keeps your settings, classifications, attachment URLs and version history. Suppl now works with local copies in place of online material updates. You can still read and export previous versions.
+
+### 简体中文
+
+首个公开版本，支持 Zotero 10.0.7 至 10.x。可在 [v0.3.1 发布页](https://github.com/pasiooooo/zotero-suppl/releases/tag/v0.3.1) 的 **Assets** 中下载 `.xpi` 安装包。
+
+- 读完正文后向下滚动即可接着读补充 PDF。可从目录跳到其他文件，批注保存在各自的 PDF 附件上。
+- 批量识别附件，在文件名旁直接调整材料类型，按论文的引用键将附件导出到同一文件夹。
+- 长文件名保留类型后缀。鼠标悬停或用 Tab 聚焦按钮即可查看操作说明，点击「单独阅读」可只打开一份 PDF。
+- 设置页可预览文件名，输入错误会显示在对应选项旁。界面支持英语和简体中文。
+
+**升级**会保留设置、分类、附件网址和版本记录。材料改为在本地管理，取消了联网更新。已有历史版本仍可单独阅读和导出。

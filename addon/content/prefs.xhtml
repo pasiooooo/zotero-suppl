@@ -1,0 +1,88 @@
+<vbox xmlns="http://www.mozilla.org/keymaster/gatekeeper/there.is.only.xul"
+      xmlns:html="http://www.w3.org/1999/xhtml" id="zotero-suppl-prefs" class="main-section">
+  <html:link rel="stylesheet" href="chrome://zotero-suppl/content/ui.css"/>
+  <html:main class="suppl-surface suppl-settings">
+    <html:header class="suppl-page-header">
+      <html:div class="suppl-heading">
+        <html:img src="chrome://zotero-suppl/content/icon.svg" alt=""/>
+        <html:div>
+          <html:h1>Zotero Suppl</html:h1>
+          <html:p class="suppl-lead" data-suppl-l10n="在主窗口工具栏点击 Suppl 管理附件。"/>
+        </html:div>
+      </html:div>
+      <html:div class="suppl-language-option">
+        <html:span data-suppl-l10n="界面语言"/>
+        <menulist id="suppl-language" data-suppl-l10n-aria-label="界面语言" aria-label="界面语言" native="true">
+          <menupopup>
+            <menuitem value="auto" data-suppl-l10n-label="跟随 Zotero" label="跟随 Zotero"/>
+            <menuitem value="en-US" lang="en-US" label="English"/>
+            <menuitem value="zh-CN" lang="zh-CN" label="简体中文"/>
+          </menupopup>
+        </menulist>
+        <html:p id="suppl-language-feedback" class="suppl-feedback" role="alert"/>
+      </html:div>
+    </html:header>
+    <html:section aria-labelledby="suppl-reading-title">
+      <html:h2 id="suppl-reading-title"><html:span data-suppl-icon="book"/><html:span data-suppl-l10n="PDF 阅读"/></html:h2>
+      <html:div class="suppl-option">
+        <checkbox data-suppl-pref="continuous" data-suppl-l10n-label="连续阅读关联 PDF" label="连续阅读关联 PDF" aria-describedby="suppl-continuous-help" native="true"/>
+        <html:p id="suppl-continuous-help" data-suppl-l10n="读完正文可继续翻阅补充材料。文件各自独立，批注归属对应的附件。"/>
+      </html:div>
+      <html:div class="suppl-option suppl-number-option">
+        <html:label for="suppl-outline-depth" data-suppl-l10n="目录默认展开层级"/>
+        <html:input id="suppl-outline-depth" type="number" min="1" max="20" step="1" data-suppl-number="outlineDepth" aria-describedby="suppl-depth-help suppl-depth-feedback"/>
+        <html:p id="suppl-depth-help" data-suppl-l10n="默认展开 3 级，正文和补充材料等分组不计入层级。"/>
+        <html:p id="suppl-depth-feedback" class="suppl-feedback" role="status"/>
+      </html:div>
+    </html:section>
+    <html:section aria-labelledby="suppl-identify-title">
+      <html:h2 id="suppl-identify-title"><html:span data-suppl-icon="classify"/><html:span data-suppl-l10n="自动识别"/></html:h2>
+      <html:div class="suppl-option">
+        <checkbox data-suppl-pref="autoClassify" data-suppl-l10n-label="打开论文时识别附件类型" label="打开论文时识别附件类型" aria-describedby="suppl-classify-help" native="true"/>
+        <html:p id="suppl-classify-help" data-suppl-l10n="根据文件名、格式和 PDF 内容识别。无法确定的附件留给你手动分类。"/>
+      </html:div>
+      <html:div class="suppl-option">
+        <checkbox data-suppl-pref="autoProcessImports" data-suppl-l10n-label="导入后自动识别并处理" label="导入后自动识别并处理" aria-describedby="suppl-import-help" native="true"/>
+        <html:p id="suppl-import-help" data-suppl-l10n="默认关闭。开启后，新附件会自动分类，附件标题和文件名可能随之更改。"/>
+      </html:div>
+    </html:section>
+    <html:section aria-labelledby="suppl-management-title">
+      <html:h2 id="suppl-management-title"><html:span data-suppl-icon="manage"/><html:span data-suppl-l10n="管理面板"/></html:h2>
+      <html:div class="suppl-option">
+        <checkbox data-suppl-pref="hideMainOnly" data-suppl-l10n-label="仅看补充" label="仅看补充" aria-describedby="suppl-hide-main-help" native="true"/>
+        <html:p id="suppl-hide-main-help" data-suppl-l10n="隐藏只有正文的条目。其他类型和未分类附件仍显示，识别失败的条目保留到重试成功。"/>
+      </html:div>
+      <html:div class="suppl-option suppl-number-option">
+        <html:label for="suppl-auto-expand" data-suppl-l10n="自动展开条目数"/>
+        <html:input id="suppl-auto-expand" type="number" min="0" max="1000" step="1" data-suppl-number="autoExpandThreshold" aria-describedby="suppl-expand-help suppl-expand-feedback"/>
+        <html:p id="suppl-expand-help" data-suppl-l10n="打开面板时，条目数不超过这个值就展开附件。默认 5，填 0 关闭。"/>
+        <html:p id="suppl-expand-feedback" class="suppl-feedback" role="status"/>
+      </html:div>
+    </html:section>
+    <html:section aria-labelledby="suppl-rules-title">
+      <html:h2 id="suppl-rules-title"><html:span data-suppl-icon="filter"/><html:span data-suppl-l10n="文件规则"/></html:h2>
+      <html:details>
+        <html:summary><html:span data-suppl-l10n="类型与文件名后缀"/><html:code>Paper_SUPPLEMENT.pdf</html:code></html:summary>
+        <html:div class="suppl-rule">
+          <html:p data-suppl-l10n="留空使用默认后缀。正文默认无后缀，同类型附件会自动编号。"/>
+          <html:p id="suppl-suffix-status" data-suppl-l10n="修改在下次识别或重命名时生效。"/>
+          <html:table class="suppl-types" data-suppl-l10n-aria-label="支持的附件类型与自定义文件名后缀">
+            <html:thead><html:tr><html:th scope="col" data-suppl-l10n="类型 / 识别依据"/><html:th scope="col" data-suppl-l10n="自定义后缀"/><html:th scope="col" data-suppl-l10n="文件名示例"/></html:tr></html:thead>
+            <html:tbody id="suppl-type-settings"/>
+          </html:table>
+        </html:div>
+      </html:details>
+      <html:details>
+        <html:summary><html:span data-suppl-l10n="排除文件"/><html:small data-suppl-l10n="按文件名匹配正则表达式"/></html:summary>
+        <html:div class="suppl-rule">
+          <html:p id="suppl-exclusions-help" data-suppl-l10n="匹配的附件不参与识别、统计、连续阅读和导出。原文件和已有分类都会保留。"/>
+          <html:label for="suppl-exclude-patterns" data-suppl-l10n="排除规则"/>
+          <html:p id="suppl-exclusions-syntax" data-suppl-l10n="每行一条正则表达式，匹配含扩展名的文件名。忽略大小写和空行，无需加 / 分隔符。"/>
+          <html:textarea id="suppl-exclude-patterns" rows="3" spellcheck="false" aria-describedby="suppl-exclusions-help suppl-exclusions-syntax suppl-exclusions-example suppl-exclude-feedback"/>
+          <html:p id="suppl-exclude-feedback" class="suppl-feedback" role="status"/>
+          <html:p id="suppl-exclusions-example"><html:code>MinerU.*\.zip$</html:code> <html:span data-suppl-l10n="可排除文件名中含 MinerU 的 ZIP 文件。"/></html:p>
+        </html:div>
+      </html:details>
+    </html:section>
+  </html:main>
+</vbox>

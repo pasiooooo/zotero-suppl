@@ -1,0 +1,82 @@
+[
+  {
+    "filename": "Paper.pdf",
+    "pages": 2,
+    "size": [
+      320,
+      440
+    ],
+    "rotationSecond": 0,
+    "sha256": "68b2a63a6ee3a37c004b839b674e9143948d2ed41c9b1254d1bdd5220975c2c4"
+  },
+  {
+    "filename": "Paper_supplementary.pdf",
+    "pages": 2,
+    "size": [
+      360,
+      480
+    ],
+    "rotationSecond": 90,
+    "sha256": "7ec5fbc57faa59014073b870ec587cd488a945b6d719661cba6ff0fb409fccd8"
+  },
+  {
+    "filename": "Paper_supplementary_updated.pdf",
+    "pages": 2,
+    "size": [
+      360,
+      480
+    ],
+    "rotationSecond": 90,
+    "sha256": "5c1634a5cba00f7cb2dd3072e2dd25a2df0aef12c8f7d59c5af9acd6986802b3"
+  },
+  {
+    "filename": "NoOutline_main.pdf",
+    "pages": 2,
+    "size": [
+      320,
+      440
+    ],
+    "rotationSecond": 0,
+    "sha256": "65d31d0f92bef9b69b4b4fb6874b4ff847f1cc5122700a003f26ce6ac99054c0"
+  },
+  {
+    "filename": "NoOutline_supplement.pdf",
+    "pages": 2,
+    "size": [
+      360,
+      480
+    ],
+    "rotationSecond": 90,
+    "sha256": "ef28928fff507189198d52400388d5bfc4621e3a02dca007758db12d3b67ab93"
+  },
+  {
+    "filename": "Identify_article.pdf",
+    "pages": 2,
+    "size": [
+      612,
+      792
+    ],
+    "rotationSecond": 0,
+    "sha256": "36540cf85f1da2cb5f5a60f560b9d7db6b0019f1f04459cd4a9ace90a916692b"
+  },
+  {
+    "filename": "Identify_support.pdf",
+    "pages": 2,
+    "size": [
+      612,
+      792
+    ],
+    "rotationSecond": 0,
+    "sha256": "1cc054be8194049ec8b34fce09206a899379683e0ac91ec3e98ccb3eea20ff61"
+  },
+  {
+    "filename": "Identify_report.pdf",
+    "pages": 2,
+    "size": [
+      612,
+      792
+    ],
+    "rotationSecond": 0,
+    "sha256": "033ac31037a8d42079ae7700adc8cba359b709a1e2ad6f87af9befe9d95f7c4c"
+  }
+]

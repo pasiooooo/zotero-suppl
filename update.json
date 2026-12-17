@@ -1,0 +1,19 @@
+{
+  "addons": {
+    "zotero-suppl@pasiooooo.github.io": {
+      "updates": [
+        {
+          "version": "0.3.1",
+          "update_link": "https://github.com/pasiooooo/zotero-suppl/releases/download/v0.3.1/zotero-suppl-0.3.1.xpi",
+          "update_hash": "sha256:7a1e1610bbdc4a055d00f6aea40b2db48a186c9a895296fc87b9262729cc0199",
+          "applications": {
+            "zotero": {
+              "strict_min_version": "10.0.7",
+              "strict_max_version": "10.*"
+            }
+          }
+        }
+      ]
+    }
+  }
+}

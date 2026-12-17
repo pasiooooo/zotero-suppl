@@ -1,0 +1,14 @@
+{
+  "name": "zotero-suppl",
+  "version": "0.3.1",
+  "private": true,
+  "description": "Multiple attachment management for Zotero 10",
+  "license": "AGPL-3.0-or-later",
+  "engines": { "node": ">=22" },
+  "scripts": {
+    "check": "node scripts/check.cjs",
+    "test": "node --test test/*.test.cjs",
+    "build": "python scripts/build.py",
+    "verify": "npm run check && npm test && python test/build.py && npm run build && node scripts/check.cjs --verify-update"
+  }
+}

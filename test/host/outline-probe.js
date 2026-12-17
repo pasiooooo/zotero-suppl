@@ -1,0 +1,260 @@
+globalThis.HOST_RESULT = (async () => {
+  await test.wait(() => test.report.status === "initial-native-passed", "Initial isolated fixture is not ready", 120000);
+  const app = Zotero.Suppl;
+  test.assert(Zotero.DataDirectory.dir === test.config.data && app.version === test.config.version, "Wrong isolated package");
+  const path = PathUtils.join(test.config.artifacts, "outline-result.json");
+  const result = { status: "running", version: app.version, startedAt: new Date().toISOString(), steps: [],
+    packageSHA256: await app.files.hash(PathUtils.join(test.config.profile, "extensions", app.id + ".xpi")),
+    hostVersion: Zotero.version, buildID: Services.appinfo.appBuildID, platformVersion: Services.appinfo.platformVersion };
+  const hosts = [], snapshots = [], prefix = "extensions.zotero-suppl.";
+  const preferences = new Map(["continuous", "autoProcessImports", "autoClassify"].map(name => [name, app.pref(name)]));
+  const lastSidebarTab = Zotero.Prefs.get("reader.lastSidebarTab");
+  const persist = () => IOUtils.writeJSON(path, result);
+  async function bounded(promise, label, timeout = 30000) {
+    let timer;
+    try { return await Promise.race([promise, new Promise((_, reject) => { timer = setTimeout(() => reject(new Error(label)), timeout); })]); }
+    finally { clearTimeout(timer); }
+  }
+  const step = async (name, action) => {
+    result.phase = name; await persist();
+    const evidence = await action(); result.steps.push({ name, passed: true, evidence }); await persist(); return evidence;
+  };
+  const nodes = outline => {
+    const result = [];
+    for (const item of outline || []) result.push(item, ...nodes(item.items));
+    return result;
+  };
+  const activeTitle = host => host._iframeWindow.wrappedJSObject.document.querySelector(".outline-view .item.active .title")?.textContent.trim();
+  const point = view => view._iframeWindow.PDFViewerApplication.pdfViewer._location;
+  async function create(title, files, roles) {
+    let parent;
+    if (title) {
+      parent = new Zotero.Item("journalArticle"); parent.libraryID = Zotero.Libraries.userLibraryID;
+      parent.setField("title", title); await parent.saveTx();
+    }
+    const items = [];
+    for (let i = 0; i < files.length; i++) {
+      const item = await Zotero.Attachments.importFromFile({ file: PathUtils.join(test.config.fixtures, files[i]), parentItemID: parent?.id });
+      if (roles?.[i]) await Zotero.Suppl.setRole(item, roles[i]);
+      await item.loadAllData();
+      items.push(item);
+      snapshots.push({ id: item.id, path: await item.getFilePathAsync(), title: item.getField("title"), tags: JSON.stringify(item.getTags()),
+        sha256: await app.files.hash(await item.getFilePathAsync()), annotations: JSON.stringify(item.getAnnotations().map(annotation => annotation.toJSON())) });
+    }
+    return { parent, items };
+  }
+  async function open(item, options) {
+    const host = await bounded(Zotero.Reader.open(item.id, null, options), "Owned PDF open exceeded 60 seconds", 60000); hosts.push(host);
+    await bounded(host._initPromise, "Owned PDF initialization exceeded 30 seconds");
+    await test.wait(() => Zotero.Suppl.outlineReaders.get(host)?.restore, "PDF outline enhancer did not install", 20000);
+    const outer = host._iframeWindow.wrappedJSObject;
+    await test.wait(() => outer.document.getElementById("sidebarToggle"), "Native sidebar toggle did not render", 20000);
+    if (!host._internalReader._state.sidebarOpen) outer.document.getElementById("sidebarToggle").click();
+    await test.wait(() => outer.document.getElementById("viewOutline"), "Native outline tab did not render", 20000);
+    outer.document.getElementById("viewOutline").click();
+    await test.wait(() => host._internalReader._state.outline?.length && host._iframeWindow.wrappedJSObject.document.querySelector(".outline-view"), "Native outline did not render", 30000);
+    host._internalReader._primaryView._iframeWindow.PDFViewerApplication.pdfViewer.currentScaleValue = "2";
+    return host;
+  }
+  async function scroll(host, pageIndex, y, title, view = host._internalReader._primaryView) {
+    const viewer = view._iframeWindow.PDFViewerApplication.pdfViewer;
+    const target = view._iframeWindow.wrappedJSObject || view._iframeWindow;
+    viewer.scrollPageIntoView(Components.utils.cloneInto({ pageNumber: pageIndex + 1,
+      destArray: [pageIndex, { name: "XYZ" }, 54, y, null], allowNegativeOffset: true }, target));
+    viewer.update();
+    const key = view === host._internalReader._secondaryView ? "secondaryViewStats" : "primaryViewStats";
+    try {
+      await test.wait(() => point(view)?.pageNumber === pageIndex + 1 && Math.abs(point(view).top - y) <= 3
+        && host._internalReader._state[key]?.pageIndex === pageIndex && (!title || activeTitle(host) === title),
+        "Reading position did not activate " + (title || "the expected page"), 20000);
+    } catch (error) {
+      result.scrollDiagnostic = { requested: { pageIndex, y, title }, location: { ...point(view) }, key,
+        primary: host._internalReader._state.primary, activeTitle: activeTitle(host),
+        primaryStats: JSON.parse(JSON.stringify(host._internalReader._state.primaryViewStats)),
+        secondaryStats: JSON.parse(JSON.stringify(host._internalReader._state.secondaryViewStats)) };
+      await persist(); throw error;
+    }
+    await Zotero.Promise.delay(250);
+    return { title: activeTitle(host), pageNumber: point(view).pageNumber, top: point(view).top };
+  }
+  async function search(host, query) {
+    const outer = host._iframeWindow.wrappedJSObject;
+    const input = outer.document.querySelector(".sidebar-toolbar input");
+    test.assert(input, "Native outline search field is missing");
+    outer.document.querySelector(".sidebar-toolbar .magnifier").click();
+    outer.eval(`(() => {
+      const input = document.querySelector('.sidebar-toolbar input');
+      Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set.call(input, ${JSON.stringify(query)});
+      input.dispatchEvent(new Event('input', {bubbles:true}));
+    })()`);
+    await test.wait(() => host._internalReader._state.outlineQuery === query, "Native search input did not update its query", 10000);
+  }
+  async function screenshot(host, name) {
+    const outer = Components.utils.waiveXrays(host._window || win), canvas = outer.document.createElementNS("http://www.w3.org/1999/xhtml", "canvas");
+    canvas.width = outer.innerWidth; canvas.height = outer.innerHeight;
+    const bitmap = await outer.docShell.browsingContext.currentWindowGlobal.drawSnapshot(new outer.DOMRect(0, 0, canvas.width, canvas.height), 1, "#ffffff");
+    canvas.getContext("2d").drawImage(bitmap, 0, 0); bitmap.close();
+    const target = PathUtils.join(test.config.artifacts, name + ".png");
+    await IOUtils.write(target, Uint8Array.from(outer.atob(canvas.toDataURL("image/png").split(",")[1]), char => char.charCodeAt(0))); return target;
+  }
+  try {
+    for (const name of ["autoProcessImports", "autoClassify"]) Zotero.Prefs.set(prefix + name, false, true);
+    const onlyMain = await create("Outline MAIN-only fixture", ["Outline_main.pdf"], ["MAIN"]);
+    const mainHost = await open(onlyMain.items[0]);
+    await step("MAIN-only: same-page deep heading follows with expanded ancestors and guide lines", async () => {
+      const position = await scroll(mainHost, 0, 400, "Main motivation");
+      const outline = mainHost._internalReader._state.outline;
+      test.assert(outline[0].expanded && outline[0].items[0].expanded, "Deep active heading ancestors stayed collapsed");
+      const outer = mainHost._iframeWindow.wrappedJSObject;
+      const title = outer.document.querySelector(".outline-view .item.active .title");
+      const guides = [...outer.document.querySelectorAll(".outline-view .children")].filter(node => parseFloat(outer.getComputedStyle(node).borderInlineStartWidth) > 0);
+      result.styleDiagnostic = { fontWeight: outer.getComputedStyle(title).fontWeight,
+        children: [...outer.document.querySelectorAll(".outline-view .children")].map(node => ({ border: outer.getComputedStyle(node).borderInlineStartWidth, markup: node.outerHTML.slice(0, 180) })),
+        styles: [...outer.document.querySelectorAll("[data-suppl-outline-style]")].map(node => ({ href: node.href, sheet: !!node.sheet })) };
+      await persist();
+      test.assert(guides.length >= 2 && Number(outer.getComputedStyle(title).fontWeight) >= 600, "Guide lines or current heading emphasis are missing");
+      return { ...position, expandedDepth: 2, guideLines: guides.length, screenshot: await screenshot(mainHost, "v026-outline-main") };
+    });
+    await step("native collapse remains stable for repeat stats and expands after a real scroll", async () => {
+      const outer = mainHost._iframeWindow.wrappedJSObject;
+      const title = [...outer.document.querySelectorAll(".outline-view .title")].find(node => node.textContent.trim() === "Main overview");
+      title.closest(".item").querySelector(".toggle").click();
+      await test.wait(() => !mainHost._internalReader._state.outline[0].expanded, "Native collapse did not run");
+      for (let i = 0; i < 20; i++) mainHost._internalReader._primaryView._updateViewStats();
+      await Zotero.Promise.delay(250);
+      test.assert(!mainHost._internalReader._state.outline[0].expanded, "Repeat stats reopened a manual collapse");
+      await scroll(mainHost, 0, 380, "Main motivation");
+      test.assert(mainHost._internalReader._state.outline[0].expanded, "Real reading movement did not restore the path");
+      return { repeats: 20, manualCollapsePreserved: true, movementRestored: true };
+    });
+    await step("native outline search keeps ancestor context, pauses follow and resumes when cleared", async () => {
+      await search(mainHost, "SAMPLING");
+      await test.wait(() => nodes(mainHost._internalReader._state.outline).some(node => node.title === "Sampling details" && node.matched), "Deep search match did not appear");
+      const frozen = JSON.stringify(mainHost._internalReader._state.primaryViewStats.outlinePath);
+      await scroll(mainHost, 3, 700);
+      test.assert(JSON.stringify(mainHost._internalReader._state.primaryViewStats.outlinePath) === frozen, "Scrolling disrupted the search path");
+      const methods = nodes(mainHost._internalReader._state.outline).find(node => node.title === "Main methods");
+      test.assert(methods.childMatched && methods.expanded, "Search lost the matching ancestor");
+      await search(mainHost, "");
+      await test.wait(() => activeTitle(mainHost) === "Main results" && !nodes(mainHost._internalReader._state.outline).some(node => "expandedBak" in node), "Clearing search did not resume current-page follow");
+      return { caseInsensitive: true, ancestorContext: true, followPaused: true, resumedTitle: activeTitle(mainHost) };
+    });
+    await step("unmanaged and standalone PDFs receive the same outline behavior", async () => {
+      const unmanaged = await create("Unmanaged outline fixture", ["Outline_main.pdf"]);
+      const standalone = await create(null, ["Outline_main.pdf"]);
+      const titles = [];
+      for (const item of [unmanaged.items[0], standalone.items[0]]) {
+        test.assert(!Zotero.Suppl.metadata(item), "Unmanaged coverage was accidentally classified");
+        const host = await open(item); titles.push(await scroll(host, 0, 570, "Main introduction"));
+      }
+      return { unmanaged: true, standalone: true, positions: titles };
+    });
+    const pair = await create("Continuous outline fixture", ["Outline_main.pdf", "Outline_supplement.pdf"], ["MAIN", "SUPPLEMENT"]);
+    await step("continuous disabled: a managed MAIN with other PDFs retains native outline follow", async () => {
+      Zotero.Prefs.set(prefix + "continuous", false, true);
+      const host = await open(pair.items[0]);
+      test.assert(!Zotero.Suppl.reader.sessions.has(host) && host._internalReader._state.outline[0].title === "Main overview", "Continuous-off reader did not retain the source outline");
+      const position = await scroll(host, 1, 400, "Sampling details"); await bounded(host.close(), "Continuous-off reader close exceeded 15 seconds", 15000);
+      await test.wait(() => !Zotero.Suppl.outlineReaders.has(host), "Closed source reader retained outline tracking", 10000);
+      return { ...position, nativeSourceOutline: true };
+    });
+    Zotero.Prefs.set(prefix + "continuous", true, true);
+    let continuousHost = await open(pair.items[0]);
+    let session = Zotero.Suppl.reader.sessions.get(continuousHost);
+    test.assert(session, "Multi-PDF continuous reader was not created"); await bounded(session.ready, "Continuous reader readiness exceeded 30 seconds");
+    await step("continuous outline follows same-page children, source boundaries and named destinations", async () => {
+      const roots = continuousHost._internalReader._state.outline;
+      test.assert(roots.length === 2 && roots[0].title === "main" && roots[1].title === "supplement", "Continuous outline added more than one group level");
+      const main = await scroll(continuousHost, 0, 400, "Main motivation");
+      const table = await scroll(continuousHost, 4, 380, "Table one details");
+      const named = await scroll(continuousHost, 5, 700, "Supplement validation");
+      test.assert(roots[1].expanded, "Supplement ancestor did not expand at the source boundary");
+      return { roots: Array.from(roots, node => node.title), main, table, named, pages: session.sequence.numPages };
+    });
+    await step("view reload rebuilds destination tracking and keeps the outline visible", async () => {
+      const before = session.internal._primaryView;
+      const reloaded = await bounded(continuousHost.reload(), "Continuous reload exceeded 60 seconds", 60000);
+      if (reloaded?._internalReader) continuousHost = reloaded;
+      session = Zotero.Suppl.reader.sessions.get(continuousHost) || session;
+      if (!hosts.includes(continuousHost)) hosts.push(continuousHost);
+      await bounded(session.ready, "Reloaded continuous reader readiness exceeded 30 seconds");
+      await test.wait(() => session.internal._state.outline?.length === 2 && continuousHost._iframeWindow.wrappedJSObject.document.querySelector(".outline-view .item"), "Reload left the outline spinner visible", 30000);
+      test.assert(session.internal._primaryView !== before, "Reload did not replace the PDF view");
+      const position = await scroll(continuousHost, 4, 380, "Table one details");
+      return { viewRecreated: true, outlineDisplayed: true, ...position, screenshot: await screenshot(continuousHost, "v026-outline-continuous") };
+    });
+    await step("split view follows the focused PDF pane and ignores background pane updates", async () => {
+      win.Zotero_Tabs.select(mainHost.tabID);
+      await test.wait(() => !mainHost._iframeWindow.wrappedJSObject.document.hidden, "MAIN-only tab did not become active", 10000);
+      const internal = mainHost._internalReader;
+      internal.toggleHorizontalSplit(true);
+      await test.wait(() => internal._secondaryView?._iframeWindow?.PDFViewerApplication?.pdfDocument, "Native secondary PDF did not initialize", 30000);
+      await bounded(internal._secondaryView.initializedPromise, "Native secondary view state did not finish initializing");
+      internal._secondaryView._iframeWindow.PDFViewerApplication.pdfViewer.currentScaleValue = "2";
+      internal.focusView(false);
+      const secondary = await scroll(mainHost, 1, 400, "Sampling details", internal._secondaryView);
+      internal._primaryView._updateViewStats();
+      await Zotero.Promise.delay(250);
+      test.assert(activeTitle(mainHost) === "Sampling details", "Background primary stats stole the focused outline");
+      internal.focusView(true); internal._primaryView._updateViewStats();
+      await test.wait(() => activeTitle(mainHost) === "Main results", "Primary focus did not restore its outline path");
+      internal.disableSplitView(); return { secondary, backgroundIgnored: true, primaryRestored: true };
+    });
+    await step("guide lines use logical direction and stay visible in dark colors", async () => {
+      await scroll(mainHost, 0, 400, "Main motivation");
+      const outer = mainHost._iframeWindow.wrappedJSObject, html = outer.document.documentElement;
+      const tree = outer.document.querySelector(".outline-view");
+      const before = tree.getAttribute("dir"), scheme = mainHost._internalReader._state.colorScheme;
+      try {
+        tree.setAttribute("dir", "rtl"); mainHost._internalReader.setColorScheme("dark");
+        const guide = outer.document.querySelector(".outline-view .children");
+        test.assert(parseFloat(outer.getComputedStyle(guide).borderRightWidth) > 0, "RTL guide did not move to the logical start edge");
+        test.assert(html.dataset.colorScheme === "dark", "Native dark theme did not apply");
+        return { logicalBorder: true, colorScheme: html.dataset.colorScheme, screenshot: await screenshot(mainHost, "v026-outline-rtl-dark") };
+      } finally { if (before === null) tree.removeAttribute("dir"); else tree.setAttribute("dir", before); mainHost._internalReader.setColorScheme(scheme); }
+    });
+    await bounded(continuousHost.close(), "Continuous reader close exceeded 15 seconds", 15000);
+    await test.wait(() => !Zotero.Suppl.outlineReaders.has(continuousHost), "Closed continuous reader retained outline tracking", 10000);
+    await step("real disable removes the enhancer and re-enable installs on an existing MAIN-only reader", async () => {
+      const { AddonManager } = ChromeUtils.importESModule("resource://gre/modules/AddonManager.sys.mjs");
+      const addon = await AddonManager.getAddonByID(app.id);
+      const outer = mainHost._iframeWindow.wrappedJSObject, oldApp = Zotero.Suppl;
+      test.assert(outer.document.querySelector("[data-suppl-outline-style]"), "Enhancer stylesheet was missing before disable");
+      await addon.disable();
+      await test.wait(() => !Zotero.Suppl && oldApp.outlineReaders.size === 0 && !outer.document.querySelector("[data-suppl-outline-style]"),
+        "Disable did not restore outline ownership", 60000);
+      await addon.enable();
+      await test.wait(() => Zotero.Suppl?.ready && Zotero.Suppl.outlineReaders.get(mainHost)?.restore, "Re-enable did not attach to the existing PDF", 60000);
+      await scroll(mainHost, 0, 570, "Main introduction");
+      return { disabledRemovedStyle: true, disabledReleasedReaders: true, existingReaderReinstalled: true };
+    });
+    await step("all source files, attachment metadata and annotations remain unchanged", async () => {
+      for (const saved of snapshots) {
+        const item = await Zotero.Items.getAsync(saved.id);
+        await item.reload(["tags", "itemData", "childItems"], true);
+        test.assert(await Zotero.Suppl.files.hash(saved.path) === saved.sha256, "Outline changed a PDF source");
+        test.assert(item.getField("title") === saved.title && JSON.stringify(item.getTags()) === saved.tags, "Outline changed attachment metadata");
+        test.assert(JSON.stringify(item.getAnnotations().map(annotation => annotation.toJSON())) === saved.annotations, "Outline changed annotations");
+      }
+      return { sources: snapshots.length, hashesPreserved: true, metadataPreserved: true, annotationsPreserved: true };
+    });
+    result.status = "passed";
+  } catch (error) { result.status = "failed"; result.error = { message: error.message, stack: error.stack }; }
+  finally {
+    for (const host of hosts) {
+      let timer;
+      try {
+        if (host._isTabClosed || host._isUninitialized) continue;
+        await Promise.race([host.close(), new Promise((_, reject) => { timer = setTimeout(() => reject(new Error("Owned outline reader close exceeded 15 seconds")), 15000); })]);
+      }
+      catch (error) { result.status = "failed"; (result.cleanupErrors ||= []).push(error.message); }
+      finally { clearTimeout(timer); }
+    }
+    for (const [name, value] of preferences) {
+      if (value === undefined) Zotero.Prefs.clear(prefix + name, true); else Zotero.Prefs.set(prefix + name, value, true);
+    }
+    if (lastSidebarTab === undefined) Zotero.Prefs.clear("reader.lastSidebarTab"); else Zotero.Prefs.set("reader.lastSidebarTab", lastSidebarTab);
+    result.finishedAt = new Date().toISOString(); await persist();
+  }
+  return result;
+})();
