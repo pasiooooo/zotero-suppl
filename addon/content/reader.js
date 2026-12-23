@@ -2,6 +2,12 @@
   "use strict";
 
   const SEQUENCE_URI = "chrome://zotero-suppl/content/pdf-sequence.js";
+  function loadSubScript(url, target) {
+    if (typeof Services.scriptloader.loadSubScriptWithOptions === "function") {
+      return Services.scriptloader.loadSubScriptWithOptions(url, { target, allowUnsafeURL: true });
+    }
+    return Services.scriptloader.loadSubScript(url, target);
+  }
   const errorText = error => error?.message || String(error);
   const plain = value => JSON.parse(JSON.stringify(Components.utils.waiveXrays(value)));
 
@@ -84,12 +90,21 @@
     }
 
     async attach(filesChecked = false) {
+      // Zotero 11 moves the live reader, not just its document state, to another window.
+      const move = this.host.moveToWindow;
+      if (typeof move === "function") {
+        patch(this.host, "moveToWindow", (...args) => {
+          const id = move.apply(this.host, args);
+          this.service.watchWindow(this.host._window);
+          return id;
+        }, this.undo);
+      }
       const onLoad = event => {
         if (!this.host._iframe?.contentWindow || event.target !== this.host._iframe.contentWindow.document) return;
         const outer = this.host._iframe.contentWindow.wrappedJSObject || this.host._iframe.contentWindow;
         const create = outer.createReader;
         if (typeof create !== "function" || this.restoreEarlySDT || this.readerHook) return;
-        Services.scriptloader.loadSubScript(SEQUENCE_URI, outer);
+        loadSubScript(SEQUENCE_URI, outer);
         const bridge = Components.utils.cloneInto({ ready: done => this.attached.then(() =>
           done(this.closed ? "Continuous reader closed before loading text" : null)) }, outer, { cloneFunctions: true });
         const hook = outer.SupplPDFSequence.deferReader(outer, bridge);
@@ -192,7 +207,7 @@
     installReaderHooks(outer, internal) {
       this.outer = outer;
       this.internal = Components.utils.waiveXrays(internal);
-      Services.scriptloader.loadSubScript(SEQUENCE_URI, this.outer);
+      loadSubScript(SEQUENCE_URI, this.outer);
       const bridge = Components.utils.cloneInto({
         save: (annotations, done) => {
           const input = plain(annotations);
@@ -293,7 +308,7 @@
     }
 
     installIframe(win) {
-      Services.scriptloader.loadSubScript(SEQUENCE_URI, win);
+      loadSubScript(SEQUENCE_URI, win);
       const generation = this.loadGeneration;
       const options = Components.utils.cloneInto({
         sources: this.sources,
@@ -748,7 +763,8 @@
         const close = tabs.close;
         patch(tabs, "close", (ids, ...args) => {
           const targets = Array.isArray(ids) ? ids.slice() : [ids || tabs.selectedID];
-          if (targets.includes("zotero-pane")) return close.call(tabs, ids, ...args);
+          // Zotero 10 rejects any batch containing its library tab synchronously.
+          if (!tabs.isLibraryTab && targets.includes("zotero-pane")) return close.call(tabs, ids, ...args);
           const selected = sessions().filter(session => targets.includes(session.host.tabID));
           if (!selected.length) return close.call(tabs, ids, ...args);
           return finish(selected).then(() => close.call(tabs, targets, ...args));
@@ -762,6 +778,12 @@
       };
       win.addEventListener("close", onClose);
       undo.push(() => win.removeEventListener("close", onClose));
+      const unload = () => {
+        this.windowRestores.delete(win);
+        for (const restore of undo.reverse()) restore();
+      };
+      win.addEventListener("unload", unload, { once: true });
+      undo.push(() => win.removeEventListener("unload", unload));
       this.windowRestores.set(win, undo);
     }
 
@@ -770,17 +792,24 @@
       await flushAnnotations(manager);
       await host._flushState?.();
       beforeClose?.();
-      const tabs = host._window.Zotero_Tabs;
+      const win = host._window, tabs = win.Zotero_Tabs;
+      const tab = host.tabID && tabs._getTab(host.tabID);
+      const multiWindow = host.tabID && typeof tabs.isLibraryTab === "function";
       const options = { title: host._title, tabID: undefined, openInWindow: !host.tabID, allowDuplicate: true,
-        ...(host.tabID ? { tabIndex: tabs._getTab(host.tabID).tabIndex,
-          openInBackground: tabs.selectedID !== host.tabID } : {}) };
+        ...(multiWindow ? { window: win } : {}),
+        ...(tab ? { tabIndex: tab.tabIndex, openInBackground: tabs.selectedID !== host.tabID } : {}) };
       const location = { pageIndex: internal._state.primaryViewState?.pageIndex || 0 };
       const itemID = host.itemID;
-      await host.close();
+      if (multiWindow) {
+        // Removing the last reader tab would otherwise close the window we need to reuse.
+        await tabs.close(host.tabID, { skipWindowClose: true, skipHistory: true });
+      } else await host.close();
       for (let pass = 0; pass < 250 && Zotero.Reader._readers.includes(host); pass++) await Zotero.Promise.delay(20);
       if (Zotero.Reader._readers.includes(host)) throw new Error("The previous reader did not close");
       const open = openNative || ((itemID, location, options) => Zotero.Reader.open(itemID, location, { ...options, supplSingle: true }));
-      return open(itemID, location, options);
+      const replacement = await open(itemID, location, options);
+      if (multiWindow && tab.tab?.pinned && replacement?.tabID) tabs.setPinned(replacement.tabID, true);
+      return replacement;
     }
 
     async open(hostReader, orderedItems, openNative) {

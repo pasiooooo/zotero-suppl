@@ -146,7 +146,8 @@
             // The file on disk only selects a bundled probe. Never execute its contents.
             const name = config.probes[hash];
             assert(name, "Unrecognized host probe");
-            Services.scriptloader.loadSubScriptWithOptions(probeRoot + "probes/" + name, { target: scope, ignoreCache: true });
+            Services.scriptloader.loadSubScriptWithOptions(probeRoot + "probes/" + name,
+              { target: scope, ignoreCache: true, allowUnsafeURL: true });
             const value = await scope.HOST_RESULT;
             await IOUtils.writeJSON(PathUtils.join(config.artifacts, "probe-result.json"), { ok: true, value });
           } catch (error) {

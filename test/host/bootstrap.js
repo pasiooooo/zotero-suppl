@@ -10,7 +10,7 @@ async function startup({ rootURI }) {
     setTimeout: timers.setTimeout, clearTimeout: timers.clearTimeout };
   hostScope.globalThis = hostScope;
   hostScope.config = JSON.parse(Zotero.File.getContentsFromURL(rootURI + "config.json"));
-  Services.scriptloader.loadSubScript(rootURI + "run.js", hostScope);
+  Services.scriptloader.loadSubScriptWithOptions(rootURI + "run.js", { target: hostScope, allowUnsafeURL: true });
   // Release addon startup before tests wait for plugins that query AddonManager.
   void hostScope.SupplHostTest.run().catch(error => Zotero.logError(error));
 }

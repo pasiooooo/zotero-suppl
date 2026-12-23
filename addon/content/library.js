@@ -701,13 +701,17 @@
     controls.locate.addEventListener("click", () => {
       if (running || selected.size !== 1) return;
       return act(async () => {
-      const item = await parent(selected.values().next().value);
-      const win = Zotero.getMainWindow();
-      if (!win) throw new Error(t("请先打开 Zotero 主窗口。"));
-      await win.ZoteroPane.selectItem(item.id, { inLibraryRoot: true });
-      if (window.closed) return;
-      win.focus();
-      setStatus("已定位父条目");
+        const pane = Zotero.getActiveZoteroPane?.() || Zotero.getMainWindow()?.ZoteroPane;
+        const win = pane?.document?.defaultView || Zotero.getMainWindow();
+        if (!pane || !win) throw new Error(t("请先打开 Zotero 主窗口。"));
+        const item = await parent(selected.values().next().value);
+        if (window.closed || win.closed) return;
+        if (await pane.selectItem(item.id, { inLibraryRoot: true }) === false) {
+          throw new Error(t("条目已删除或不可用，请刷新材料列表。"));
+        }
+        if (window.closed || win.closed) return;
+        win.focus();
+        setStatus("已定位父条目");
       }, "正在定位父条目…", { preserveFocus: false });
     });
     controls["select-all"].addEventListener("change", () => {

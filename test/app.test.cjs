@@ -220,6 +220,61 @@ test("all parent menus use the plugin SVG while child icons, language and select
   } finally { await app.shutdown(); }
 });
 
+test("Zotero 11 menus use the originating window and native selection even when the global pane differs", async () => {
+  const { app, parent, item, Item } = fixture(), menus = [], actions = [];
+  const other = new Item(2, null, true), win = { ZoteroPane: { libraryView: null } };
+  Zotero.version = "11.0";
+  Zotero.MenuManager.registerMenu = menu => menus.push(menu);
+  Zotero.getMainWindow = () => assert.fail("A menu with native context must not use the global window");
+  const menuElem = { ownerDocument: { defaultView: win }, setAttribute() {}, classList: { add() {} }, style: { setProperty() {} } };
+  app.openManager = (parents, owner) => actions.push(["manage", parents, owner]);
+  app.exportParents = (parents, owner) => actions.push(["export", parents, owner]);
+  app.openGlobalMaterials = (scope, owner) => actions.push(["global", scope, owner]);
+  try {
+    app.registerMenus();
+    assert.equal(menus[2].target, "main/menubar/file");
+    assert.deepEqual(menus[2].menus[0].enableForTabTypes, ["reader/*"]);
+    for (const menu of menus) {
+      const [manage, exp, all] = menu.menus[0].menus;
+      let enabled;
+      const context = { items: [], menuElem, setEnabled: value => { enabled = value; } };
+      manage.onShowing(null, context);
+      assert.equal(enabled, false);
+      context.items.push(item, parent);
+      manage.onShowing(null, context);
+      assert.equal(enabled, true);
+      const pending = manage.onCommand(null, context);
+      context.items.splice(0, 2, other);
+      await pending;
+      await exp.onCommand(null, context);
+      await all.onCommand(null, context);
+      assert.deepEqual(actions.splice(0), [["manage", [parent], win], ["export", [other], win], ["global", null, win]]);
+    }
+  } finally { await app.shutdown(); }
+});
+
+test("Zotero 11 read separately bypasses continuous reading only in the new window's own tab load", async () => {
+  const native = { itemID: 10 }, opened = [];
+  const { app, item, record } = fixture(async (id, _, options) => { opened.push(options.window); return native; });
+  app.setMetadata(item, { ...record, role: "MAIN", numbered: false });
+  Zotero.version = "11.0";
+  app.enhanceOutline = () => {};
+  app.requireFiles = async () => { throw new Error("No continuous sources"); };
+  app.report = () => {};
+  const win = { addEventListener(type, handler) { assert.equal(type, "load"); queueMicrotask(handler); }, ZoteroPane: {},
+    Zotero_Tabs: { getTabIDByItemID: id => id === item.id ? "single" : null,
+      getLoadPromise: tabID => Zotero.Reader.open(item.id, null, { tabID, window: win }) } };
+  Zotero.openMainWindow = ({ readerTabState }) => { assert.equal(readerTabState.itemID, item.id); return win; };
+  Zotero.Reader.getByTabID = id => id === "single" ? native : null;
+  try {
+    const opening = Zotero.Reader.open(item.id, null, { supplSingle: true, openInWindow: true, allowDuplicate: true });
+    await assert.rejects(Zotero.Reader.open(item.id, null, { window: {} }), /No continuous sources/);
+    assert.equal(await opening, native);
+    assert.deepEqual(opened, [win]);
+    await assert.rejects(Zotero.Reader.open(item.id, null, { window: win }), /No continuous sources/);
+  } finally { await app.shutdown(); }
+});
+
 test("language switching updates the toolbar and open windows without changing metadata, filenames or scope", async () => {
   const { app, item, record } = fixture();
   app.setMetadata(item, record);
@@ -1429,6 +1484,42 @@ test("toolbar left command opens the captured context while contextmenu opens gl
     assert.deepEqual(calls, [["context", win], ["global"]]);
     assert.ok(prevented && stopped);
     assert.match(attributes.get("tooltiptext"), /左键.*右键/);
+  } finally { await app.shutdown(); }
+});
+
+test("Zotero 11 toolbars use their own library view and survive tab unload, recreation and window teardown", async () => {
+  const { app, parent, item, Item } = fixture(), other = new Item(2, null, true), buttons = [], calls = [];
+  Zotero.Reader.getByTabID = id => id === "reader" ? { itemID: item.id } : null;
+  const makeView = selected => ({ loaded: true, itemsView: { getSelectedItems: () => selected },
+    getElement: id => id === "zotero-items-toolbar" ? { insertBefore: button => buttons.push(button) } : null,
+    getCollectionTreeRows: () => [{ isCollection: () => true, ref: { libraryID: 1, id: 77, name: "Scoped" } }] });
+  const doc = { getElementById: id => buttons.find(b => b.id === id && !b.removed),
+    createXULElement: () => ({ style: {}, append() {}, classList: { add() {} }, setAttribute(k, v) { this[k] = v; },
+      addEventListener(k, f) { this[k] = f; }, remove() { this.removed = true; } }) };
+  const original = async () => {}, pane = { libraryViews: [], libraryView: null, viewItems: original,
+    getSelectedItems: () => assert.fail("Wrong view") };
+  const win = { document: doc, ZoteroPane: pane, Zotero_Tabs: { selectedID: "note" } };
+  const a = makeView([item, parent]), b = makeView([other]);
+  app.openGlobalMaterials = (scope, owner) => { assert.equal(owner, win); calls.push(scope.parentIDs || scope.collectionID); };
+  try {
+    app.addWindow(win);
+    assert.equal(buttons.length, 0);
+    assert.deepEqual(app.selectedParents(win), []);
+    win.Zotero_Tabs.selectedID = "reader";
+    assert.deepEqual(app.selectedParents(win), [parent]);
+    app.addLibraryView(win, a); app.addLibraryView(win, b); app.addLibraryView(win, a);
+    assert.equal(buttons.length, 2);
+    buttons[0].command(); buttons[1].command();
+    app.setLanguage("en-US");
+    assert.ok(buttons.every(b => b.tooltiptext.startsWith("Left click: manage") && b["aria-label"].startsWith("Manage")));
+    app.removeLibraryView(win, a);
+    assert.ok(buttons[0].removed && !buttons[1].removed);
+    app.addLibraryView(win, makeView([])); buttons[2].command();
+    assert.deepEqual(calls, [[1], [2], 77]);
+    app.removeWindow(win);
+    assert.equal(pane.viewItems, original);
+    assert.ok(buttons.every(b => b.removed));
+    assert.equal(app.libraryViews.size, 0);
   } finally { await app.shutdown(); }
 });
 

@@ -1068,6 +1068,60 @@ test("native tab close retains the iframe until worker cleanup and captures the 
   assert.equal(host._window.Zotero_Tabs.close, originalClose);
 });
 
+test("Zotero 11 mixed tab close follows a moved continuous reader and releases both window hooks", async () => {
+  const { service, host, main, supplement } = hostFixture(), first = host._window;
+  Object.assign(first, emitter());
+  const calls = [], second = emitter();
+  const native = (ids, options) => calls.push([Array.from(ids), options]);
+  first.Zotero_Tabs = { close: native, isLibraryTab: () => false };
+  second.Zotero_Tabs = { close: native, isLibraryTab: id => id.startsWith("library-") };
+  host.tabID = "original";
+  host.moveToWindow = function (win) { this._window = win; return this.tabID = "moved"; };
+  const move = host.moveToWindow;
+  try {
+    const session = await service.open(host, [main, supplement]);
+    assert.equal(host.moveToWindow(second), "moved");
+    first.Zotero_Tabs.close(["original"]);
+    first.emit("unload", {});
+    assert.equal(first.Zotero_Tabs.close, native);
+    second.Zotero_Tabs.close(["library-1"]);
+    assert.ok(!session.closed);
+    const ids = ["library-2", "moved"], options = { skipHistory: true };
+    const closing = second.Zotero_Tabs.close(ids, options);
+    ids.length = 0;
+    assert.equal(calls.length, 2);
+    await closing;
+    assert.ok(session.closed);
+    assert.equal(host.moveToWindow, move);
+    assert.deepEqual(calls[2], [["library-2", "moved"], options]);
+    second.emit("unload", {});
+    assert.equal(service.windowRestores.size, 0);
+    assert.equal(second.Zotero_Tabs.close, native);
+  } finally { await service.shutdown(); }
+});
+
+test("Zotero 11 reopens a pinned last reader in the same window without closing it", async () => {
+  const { service, host, zotero } = hostFixture();
+  host.tabID = "old";
+  zotero.Reader = { _readers: [host] };
+  const pins = [];
+  host._window.Zotero_Tabs = { selectedID: "old", isLibraryTab: () => false,
+    _getTab: () => ({ tabIndex: 0, tab: { pinned: true } }), setPinned: (...args) => pins.push(args),
+    close(id, opts) {
+      assert.equal(id, "old"); assert.ok(opts.skipHistory && opts.skipWindowClose);
+      zotero.Reader._readers.pop();
+    } };
+  try {
+    await service.reopenHost(host, async (id, location, options) => {
+      assert.equal(options.window, host._window);
+      assert.equal(options.tabIndex, 0);
+      assert.equal(options.openInBackground, false);
+      return { tabID: "new" };
+    });
+    assert.deepEqual(pins, [["new", true]]);
+  } finally { await service.shutdown(); }
+});
+
 test("window close waits for cleanup and unregisters the native standalone reader exactly once", async () => {
   for (const route of ["script", "event", "repeat-host"]) {
     const { service, host, main, supplement } = hostFixture();

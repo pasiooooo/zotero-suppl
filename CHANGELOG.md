@@ -2,6 +2,24 @@
 
 [English](#english) · [简体中文](#简体中文)
 
+## [0.3.2] · 2026-12-23
+
+### English
+
+Suppl now supports Zotero 11 as well as Zotero 10.0.7 and later 10.x releases.
+
+- Each library tab has its own toolbar button. Manage and export actions use the selection in the window and tab where you invoked them.
+- **Read separately** opens just the chosen PDF in a new window, even when the paper is already open in continuous reading. Moving a continuous reader to another window keeps its session active.
+- Updated the reader menu, preference switches and plugin script loading for Zotero 11.
+
+### 简体中文
+
+新增 Zotero 11 支持，继续兼容 Zotero 10.0.7 及之后的 10.x 版本。
+
+- 每个资料库标签页都有独立的工具栏按钮。管理和导出使用发起操作的窗口与标签页中选中的条目。
+- 正文已在连续阅读时，点击「单独阅读」仍可在新窗口只打开所选 PDF。将连续阅读标签页移到另一窗口后，可以继续阅读。
+- 适配 Zotero 11 的阅读器菜单、设置页开关和插件脚本加载方式。
+
 ## [0.3.1] · 2026-12-17
 
 ### English

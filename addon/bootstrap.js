@@ -20,7 +20,12 @@ async function startup({ id, version, rootURI }) {
   ]);
   try {
     for (const script of ["model", "l10n", "ui", "files", "pdf-sequence", "sdt-sequence", "reader", "app"]) {
-      Services.scriptloader.loadSubScript(rootURI + "content/" + script + ".js", supplScope);
+      const url = rootURI + "content/" + script + ".js";
+      if (typeof Services.scriptloader.loadSubScriptWithOptions === "function") {
+        Services.scriptloader.loadSubScriptWithOptions(url, { target: supplScope, allowUnsafeURL: true });
+      } else {
+        Services.scriptloader.loadSubScript(url, supplScope);
+      }
     }
     Zotero.Suppl = new supplScope.SupplApp();
     await Zotero.Suppl.init({ id, version, rootURI });
@@ -37,6 +42,14 @@ function onMainWindowLoad({ window }) {
 
 function onMainWindowUnload({ window }) {
   Zotero.Suppl?.removeWindow(window);
+}
+
+function onLibraryViewLoad({ window, libraryView }) {
+  Zotero.Suppl?.addLibraryView(window, libraryView);
+}
+
+function onLibraryViewUnload({ window, libraryView }) {
+  Zotero.Suppl?.removeLibraryView(window, libraryView);
 }
 
 async function shutdown(_data, reason) {

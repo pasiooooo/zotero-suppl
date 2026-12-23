@@ -2,6 +2,12 @@
   "use strict";
   const M = globalThis.SupplModel;
   const L = globalThis.SupplL10n;
+  function loadSubScript(url, target) {
+    if (typeof Services.scriptloader.loadSubScriptWithOptions === "function") {
+      return Services.scriptloader.loadSubScriptWithOptions(url, { target, allowUnsafeURL: true });
+    }
+    return Services.scriptloader.loadSubScript(url, target);
+  }
 
   class SupplApp {
     constructor() {
@@ -15,6 +21,7 @@
       this.queues = new Map();
       this.restores = [];
       this.windows = new Map();
+      this.libraryViews = new Map();
       this.managerWindows = new Set();
       this.outlineReaders = new Map();
       this.model = M;
@@ -110,11 +117,17 @@
       return this.t(prefix) + (scope.name || scope.label?.replace(prefix, "") || "");
     }
 
-    updateToolbar(win) {
-      const button = win.document?.getElementById("zotero-suppl-toolbar");
+    updateToolbarButton(button) {
       if (!button) return;
       button.setAttribute("tooltiptext", this.t("左键：管理所选条目或目录；右键：全局材料 · Zotero Suppl"));
       button.setAttribute("aria-label", this.t("管理所选条目或目录，右键打开全局材料"));
+    }
+
+    updateToolbar(win) {
+      this.updateToolbarButton(win.document?.getElementById("zotero-suppl-toolbar"));
+      for (const entry of this.libraryViews.values()) {
+        if (entry.win === win) this.updateToolbarButton(entry.button);
+      }
     }
 
     suffixFor(role) { return M.normalizeSuffix(this.pref("suffix." + role, "")) || M.defaultSuffix(role); }
@@ -274,6 +287,22 @@
       this.restores.push(() => { if (object[name] === replacement) object[name] = original; });
     }
 
+    // Zotero 11's openInWindow reuses an existing tab even with allowDuplicate.
+    // Its new window loads through Reader.open again, without custom options.
+    async openSingleWindow(itemID, location, { title, primaryViewState, secondViewState }) {
+      const win = Zotero.openMainWindow({ readerTabState: { itemID, title, primaryViewState, secondViewState } });
+      this.singleWindows.set(win, itemID);
+      try {
+        await new Promise(resolve => win.addEventListener("load", resolve, { once: true }));
+        await win.ZoteroPane.loadedPromise;
+        const tabs = win.Zotero_Tabs, id = tabs.getTabIDByItemID(itemID);
+        await tabs.getLoadPromise(id);
+        const reader = Zotero.Reader.getByTabID(id);
+        if (reader && location) reader.navigate(location);
+        return reader;
+      } finally { this.singleWindows.delete(win); }
+    }
+
     installHooks() {
       const app = this;
       this.patch(Zotero.Utilities.Internal, "quit", original => function (...args) {
@@ -366,11 +395,17 @@
         }
         return original.apply(this, args);
       });
+      this.singleWindows = new WeakMap();
       this.patch(Zotero.Reader, "open", original => async function (...args) {
+        const options = args[2];
+        if (app.active && options?.supplSingle && options.openInWindow && Number.parseInt(Zotero.version, 10) >= 11) {
+          return app.openSingleWindow(args[0], args[1], options);
+        }
+        const single = options?.supplSingle || (options?.window && app.singleWindows.get(options.window) === args[0]);
         const item = Zotero.Items.get(args[0]);
         const record = item && app.metadata(item);
         let ordered;
-        const continuousMain = app.active && !args[2]?.supplSingle && app.pref("continuous", true) && record?.role === "MAIN" && record.current;
+        const continuousMain = app.active && !single && app.pref("continuous", true) && record?.role === "MAIN" && record.current;
         if (continuousMain) {
           try {
             const parent = Zotero.Items.get(item.parentID);
@@ -439,7 +474,7 @@
         };
         outer.addEventListener("unload", entry.unload);
         // Reader state and React share this realm; load the enhancer alongside them.
-        Services.scriptloader.loadSubScript(this.rootURI + "content/outline.js", outer);
+        loadSubScript(this.rootURI + "content/outline.js", outer);
         this.outlineStyle ??= Zotero.File.getContentsFromURL(this.rootURI + "content/outline.css");
         const options = Components.utils.cloneInto({
           getDepth: () => this.pref("outlineDepth", 3), getLabel: message => this.t(message)
@@ -752,18 +787,25 @@
       }
     }
 
-    selectedParents(win = Zotero.getMainWindow()) {
-      if (!win) return [];
-      const reader = Zotero.Reader.getByTabID(win.Zotero_Tabs?.selectedID);
-      const selected = reader ? [Zotero.Items.get(reader.itemID)] : win.ZoteroPane.getSelectedItems();
-      return [...new Set(selected.map(item => item?.isRegularItem() ? item.id : item?.parentID).filter(Boolean))]
-        .map(id => Zotero.Items.get(id));
+    parentsFor(items) {
+      return [...new Set(items.map(item => item?.isRegularItem() ? item.id : item?.parentID).filter(Boolean))]
+        .map(id => Zotero.Items.get(id)).filter(Boolean);
     }
 
-    openManager(parents = this.selectedParents()) {
+    selectedParents(win = Zotero.getMainWindow?.(), view) {
+      if (view) return this.parentsFor(view.itemsView?.getSelectedItems() || []);
+      if (!win) return [];
+      const reader = Zotero.Reader.getByTabID(win.Zotero_Tabs?.selectedID);
+      if (reader) return this.parentsFor([Zotero.Items.get(reader.itemID)]);
+      const pane = win.ZoteroPane;
+      if (!pane || ("libraryView" in pane && !pane.libraryView)) return [];
+      return this.parentsFor(pane.getSelectedItems());
+    }
+
+    openManager(parents = this.selectedParents(), win) {
       if (!parents.length) { this.report(this.t("请先选中论文或其附件。")); return; }
       const parentIDs = [...new Set(parents.map(item => item.id))].sort((a, b) => a - b);
-      return this.openGlobalMaterials({ kind: "items", parentIDs, label: "所选 " + parentIDs.length + " 个条目" });
+      return this.openGlobalMaterials({ kind: "items", parentIDs, label: "所选 " + parentIDs.length + " 个条目" }, win);
     }
 
     trackWindow(win) {
@@ -847,47 +889,49 @@
       return rows.sort((a, b) => a.libraryName.localeCompare(b.libraryName) || a.title.localeCompare(b.title));
     }
 
-    async openCurrentMaterials(win = Zotero.getMainWindow()) {
-      const parents = this.selectedParents(win);
+    async openCurrentMaterials(win = Zotero.getMainWindow(), view) {
+      const parents = this.selectedParents(win, view);
       if (parents.length) {
-        this.openGlobalMaterials({ kind: "items", parentIDs: parents.map(item => item.id).sort((a, b) => a - b), label: "所选 " + parents.length + " 个条目" });
+        this.openManager(parents, win);
         return;
       }
-      const rows = win.ZoteroPane.getCollectionTreeRows();
+      const pane = win?.ZoteroPane;
+      const source = view || (pane && "libraryView" in pane ? pane.libraryView : pane);
+      const rows = source?.getCollectionTreeRows() || [];
       if (rows.length > 1) throw new Error(this.t("请只选择一个目录，或先选中要管理的条目"));
       const row = rows[0];
       if (!row) throw new Error(this.t("请先选择条目或目录"));
       if (row.isCollection()) {
         this.openGlobalMaterials({ kind: "collection", collectionID: row.ref.id,
-          libraryID: row.ref.libraryID, recursive: !!Zotero.Prefs.get("recursiveCollections"), label: "目录：" + row.ref.name });
+          libraryID: row.ref.libraryID, recursive: !!Zotero.Prefs.get("recursiveCollections"), label: "目录：" + row.ref.name }, win);
         return;
       }
       if (row.isLibrary(true)) {
         this.openGlobalMaterials({ kind: "library", libraryID: row.ref.libraryID,
-          label: "资料库：" + Zotero.Libraries.get(row.ref.libraryID).name });
+          label: "资料库：" + Zotero.Libraries.get(row.ref.libraryID).name }, win);
         return;
       }
       const items = await row.getItems({ unfiltered: true });
       const parentIDs = [...new Set(items.map(item => item.isRegularItem() ? item.id : item.parentID).filter(Boolean))].sort((a, b) => a - b);
-      this.openGlobalMaterials({ kind: "items", parentIDs, label: "当前目录" });
+      if (!win.closed && view?.loaded !== false) this.openGlobalMaterials({ kind: "items", parentIDs, label: "当前目录" }, win);
     }
 
-    openGlobalMaterials(scope = null) {
+    openGlobalMaterials(scope = null, owner = Zotero.getMainWindow()) {
       const scopeKey = JSON.stringify(scope);
       const existing = Array.from(this.managerWindows).find(win => !win.closed
         && win.supplScopeKey === scopeKey);
       if (existing) { existing.focus(); return existing; }
-      const win = Zotero.getMainWindow().openDialog("chrome://zotero-suppl/content/library.xhtml", "_blank",
+      const win = owner.openDialog("chrome://zotero-suppl/content/library.xhtml", "_blank",
         "chrome,centerscreen,resizable,width=1140,height=700", this, scope);
       win.supplScopeKey = scopeKey;
       return this.trackWindow(win);
     }
 
-    async exportParents(parents = this.selectedParents()) {
+    async exportParents(parents = this.selectedParents(), owner = Zotero.getMainWindow()) {
       if (!parents.length) throw new Error(this.t("请先选中论文或其附件"));
       const { FilePicker } = ChromeUtils.importESModule("chrome://zotero/content/modules/filePicker.mjs");
       const picker = new FilePicker();
-      picker.init(Zotero.getMainWindow(), this.t("导出全部附件"), picker.modeGetFolder);
+      picker.init(owner, this.t("导出全部附件"), picker.modeGetFolder);
       if (await picker.show() !== picker.returnOK) return null;
       const result = await this.files.export(parents, picker.file);
       this.report(this.t("已导出 {copied} 个附件；缺失 {missing}，失败 {failed}。目录：{directory}",
@@ -904,13 +948,18 @@
         menu.classList.add(submenu ? "menu-iconic" : "menuitem-iconic");
         menu.setAttribute("image", uri);
         menu.style.listStyleImage = "url(" + uri + ")";
+        menu.style.setProperty("--menuitem-icon", "url(" + uri + ")");
         menu.style.setProperty("-moz-context-properties", "fill, fill-opacity");
         menu.style.fill = "currentColor";
       };
       this.menuIDs = [];
-      for (const target of ["main/library/item", "main/menubar/tools", "reader/menubar/file"]) {
+      const owner = context => context?.menuElem?.ownerDocument?.defaultView;
+      const parents = context => Array.isArray(context?.items)
+        ? this.parentsFor(context.items) : this.selectedParents(owner(context));
+      const readerFile = Number.parseInt(Zotero.version, 10) >= 11 ? "main/menubar/file" : "reader/menubar/file";
+      for (const target of ["main/library/item", "main/menubar/tools", readerFile]) {
         const pdfSelection = context => target === "main/library/item" && context?.items?.length
-          && context.items.every(item => item.isFileAttachment() && item.isPDFAttachment()) ? context.items : null;
+          && context.items.every(item => item?.isFileAttachment() && item.isPDFAttachment()) ? context.items : null;
         const entry = (label, icon, command, { selection = true, pdfOnly = false } = {}) => ({ menuType: "menuitem", icon: iconURI(icon),
           onShowing: (_event, context) => {
             const pdfs = pdfSelection(context);
@@ -918,15 +967,17 @@
             context.menuElem.setAttribute("label", this.t(label));
             showIcon(context, icon);
             context.setEnabled(!selection || (pdfs ? pdfs.some(item => !this.isExcluded(item)
-              && item.parentID && item.isEditable()) : this.selectedParents().length > 0));
+              && item.parentID && item.isEditable()) : parents(context).length > 0));
           },
-          onCommand: (_event, context) => {
-            const pdfs = pdfSelection(context)?.slice();
-            return Promise.resolve().then(() => command(pdfs)).catch(error => this.report(error.message));
+          onCommand: async (_event, context) => {
+            try {
+              const items = pdfOnly ? pdfSelection(context)?.slice() : selection ? parents(context) : null;
+              await command(items, owner(context));
+            } catch (error) { this.report(error.message); }
           } });
-        const menus = [entry("管理附件…", "manage", () => { this.openManager(); }),
-          entry("导出全部材料…", "export", () => this.exportParents()),
-          entry("全局材料…", "library", () => { this.openGlobalMaterials(); }, { selection: false })];
+        const menus = [entry("管理附件…", "manage", (items, win) => { this.openManager(items, win); }),
+          entry("导出全部材料…", "export", (items, win) => this.exportParents(items, win)),
+          entry("全局材料…", "library", (_, win) => { this.openGlobalMaterials(null, win); }, { selection: false })];
         if (target === "main/library/item") menus.push(entry("识别所选", "manage", async pdfs => {
           if (!pdfs) return;
           const results = await this.identifyAttachments(pdfs);
@@ -939,6 +990,7 @@
         const id = "zotero-suppl-" + target.replaceAll("/", "-");
         const registeredID = Zotero.MenuManager.registerMenu({ menuID: id, pluginID: this.id, target, menus: [{
           menuType: "submenu", icon: iconURI("plugin"),
+          ...(target === "main/menubar/file" ? { enableForTabTypes: ["reader/*"] } : {}),
           onShowing: (_event, context) => {
             context.menuElem.setAttribute("label", "Zotero Suppl");
             showIcon(context, "plugin", true);
@@ -949,8 +1001,41 @@
       }
     }
 
+    createToolbarButton(win, toolbar, anchor, view) {
+      const app = this, doc = win.document;
+      if (!doc?.createXULElement || !toolbar) return null;
+      const button = doc.createXULElement("toolbarbutton");
+      if (!view || !doc.getElementById("zotero-suppl-toolbar")) button.id = "zotero-suppl-toolbar";
+      button.classList.add("zotero-tb-button", "zotero-suppl-toolbar");
+      const image = doc.createXULElement("image");
+      image.style.listStyleImage = "url(" + this.rootURI + "content/icon.svg)";
+      image.style.width = image.style.height = "18px";
+      button.append(image);
+      button.addEventListener("command", () => { void app.openCurrentMaterials(win, view).catch(error => app.report(error.message)); });
+      button.addEventListener("contextmenu", event => {
+        event.preventDefault(); event.stopPropagation();
+        try { app.openGlobalMaterials(null, win); } catch (error) { app.report(error.message); }
+      });
+      toolbar.insertBefore(button, anchor?.parentNode === toolbar ? anchor.nextSibling : toolbar.firstElementChild);
+      this.updateToolbarButton(button);
+      return button;
+    }
+
+    addLibraryView(win, libraryView) {
+      if (!this.active || !win || !libraryView || libraryView.loaded === false || this.libraryViews.has(libraryView)) return;
+      const anchor = libraryView.getElement("zotero-tb-note-add");
+      const toolbar = libraryView.getElement("zotero-items-toolbar") || anchor?.parentNode;
+      const button = this.createToolbarButton(win, toolbar, anchor, libraryView);
+      if (button) this.libraryViews.set(libraryView, { win, button });
+    }
+
+    removeLibraryView(_win, libraryView) {
+      this.libraryViews.get(libraryView)?.button.remove();
+      this.libraryViews.delete(libraryView);
+    }
+
     addWindow(win) {
-      if (!win.ZoteroPane || this.windows.has(win)) return;
+      if (!this.active || !win.ZoteroPane || this.windows.has(win)) return;
       const app = this, original = win.ZoteroPane.viewItems;
       const wrapped = async function (items, ...args) {
         if (app.active && app.pref("autoClassify", true)) for (const item of items) {
@@ -961,29 +1046,21 @@
       win.ZoteroPane.viewItems = wrapped;
       const doc = win.document;
       let button;
-      if (doc?.querySelector && doc.createXULElement) {
+      if (Array.isArray(win.ZoteroPane.libraryViews)) {
+        for (const view of win.ZoteroPane.libraryViews) {
+          if (view?.loaded !== false) this.addLibraryView(win, view);
+        }
+      } else if (doc?.querySelector && doc.createXULElement) {
         const anchor = doc.querySelector("#zotero-tb-note-add");
         const toolbar = doc.querySelector("#zotero-items-toolbar") || doc.querySelector("#zotero-toolbar") || anchor?.parentNode;
-        if (toolbar) {
-          doc.getElementById("zotero-suppl-toolbar")?.remove();
-          button = doc.createXULElement("toolbarbutton");
-          button.id = "zotero-suppl-toolbar";
-          button.classList.add("zotero-tb-button");
-          const image = doc.createXULElement("image");
-          image.style.listStyleImage = "url(" + this.rootURI + "content/icon.svg)";
-          image.style.width = image.style.height = "18px";
-          button.append(image);
-          button.addEventListener("command", () => { void app.openCurrentMaterials(win).catch(error => app.report(error.message)); });
-          button.addEventListener("contextmenu", event => {
-            event.preventDefault(); event.stopPropagation();
-            try { app.openGlobalMaterials(); } catch (error) { app.report(error.message); }
-          });
-          toolbar.insertBefore(button, anchor?.parentNode === toolbar ? anchor.nextSibling : toolbar.firstElementChild);
-        }
+        button = this.createToolbarButton(win, toolbar, anchor);
       }
       this.windows.set(win, () => {
         if (win.ZoteroPane.viewItems === wrapped) win.ZoteroPane.viewItems = original;
         button?.remove();
+        for (const [view, entry] of [...this.libraryViews.entries()]) {
+          if (entry.win === win) this.removeLibraryView(win, view);
+        }
       });
       this.updateToolbar(win);
     }

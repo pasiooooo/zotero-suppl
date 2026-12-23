@@ -19,7 +19,7 @@ assert.match(id, /^[^@\s]+@[^@\s]+$/, "Expected a Zotero add-on ID");
 assert.equal(manifest.homepage_url, `https://github.com/${repo}`);
 assert.equal(update_url, `https://raw.githubusercontent.com/${repo}/main/update.json`);
 assert.equal(strict_min_version, "10.0.7");
-assert.equal(strict_max_version, "10.*");
+assert.equal(strict_max_version, "11.*");
 
 function check(directory) {
   for (const entry of fs.readdirSync(directory, { withFileTypes: true })) {

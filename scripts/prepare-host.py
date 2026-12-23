@@ -24,7 +24,8 @@ runner_id = "host-test-" + addon_id
 assert "@" in runner_id and "{{" not in runner_id, "Invalid native test addon ID"
 runner_manifest = {"manifest_version": 2, "name": "Suppl isolated host acceptance", "version": "0.0.1",
                    "applications": {"zotero": {"id": runner_id, "update_url": manifest["applications"]["zotero"]["update_url"],
-                                               "strict_min_version": "10.0.7", "strict_max_version": "10.0.*"}}}
+                                               "strict_min_version": manifest["applications"]["zotero"]["strict_min_version"],
+                                               "strict_max_version": manifest["applications"]["zotero"]["strict_max_version"]}}}
 configuration = {"root": str(ROOT), "profile": str(PROFILE), "data": str(DATA), "fixtures": str(FIXTURES), "artifacts": str(WORK)}
 probes = sorted((ROOT / "test/host").glob("*-probe.js"))
 configuration["version"] = manifest["version"]

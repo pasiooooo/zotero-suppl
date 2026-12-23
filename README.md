@@ -8,7 +8,7 @@ Scroll from the last page of a paper straight into its supplementary PDFs in Zot
 
 ### Install
 
-1. Download the `.xpi` file under **Assets** in the [latest release][releases]. Suppl supports Zotero 10.0.7 through 10.x.
+1. Download the `.xpi` file under **Assets** in the [latest release][releases]. Suppl supports Zotero 10.0.7 through 11.x.
 2. In Zotero, open **Tools → Plugins**, click the gear and choose **Install Plugin From File…**. Select the `.xpi` file.
 
 If you use ZotAssets, disable it first. Suppl reads its existing classifications. You can keep using Attanger.
@@ -67,7 +67,7 @@ Suppl uses [Zotero][zotero], [Zotero Reader][reader] and the bundled PDF.js. [Zo
 
 ### 安装
 
-1. 在[最新版本][releases]的 **Assets** 中下载 `.xpi` 文件。支持 Zotero 10.0.7 至 10.x。
+1. 在[最新版本][releases]的 **Assets** 中下载 `.xpi` 文件。支持 Zotero 10.0.7 至 11.x。
 2. 打开 Zotero 的「工具 → 插件」，点击齿轮，选择「从文件安装插件…」，打开下载的 `.xpi` 文件。
 
 如果你在使用 ZotAssets，请先停用它。Suppl 可以读取已有的 ZotAssets 分类。Attanger 可以继续使用。

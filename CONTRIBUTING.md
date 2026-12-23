@@ -25,11 +25,11 @@ npm run verify
 
 ## 可选的 Zotero 验收
 
-请使用临时的全新检出目录和 Zotero 10.0.x（至少 10.0.7）。测试插件会创建条目、导入和改名文件、写入批注并退出该实例。不要把测试插件安装到日常使用的配置中，也不要让任何测试目录指向真实资料库。
+请使用临时的全新检出目录和 Zotero 10.0.7 至 11.x。测试插件会创建条目、导入和改名文件、写入批注并退出该实例。不要把测试插件安装到日常使用的配置中，也不要让任何测试目录指向真实资料库。
 
 1. 运行 `npm run build` 和 `python scripts/prepare-host.py`。脚本拒绝重用 `.work/host/`，会在其中准备独立的 `profile/`、`data/`、正式 XPI 和带探针的测试插件。核对 `profile/user.js` 的资料库路径和关闭自动同步的设置。
 2. 使用 `zotero -no-remote -new-instance -profile "<profile 的绝对路径>"` 启动单独实例，按平台替换可执行文件名。确认实际进程、`.work/host/report.json` 的 `profile` 和 `dataDirectory` 都指向本次环境，状态为 `initial-native-passed`，且安装的 XPI 与 `dist/SHA256SUMS` 一致。任何一项不符就停止测试。
-3. 依次运行 `summary-sdt`、`interface`、`annotations`、`missing-source`、`classification`、`outline-race`、`outline`、`split-reading-mode`、`metadata` 和 `shutdown`。`interface` 在独立窗口检查普通附件布局、悬停提示、双语切换、设置保存与校验，并把截图写入隔离测试目录。`metadata` 使用本地合成 PDF 构造历史版本，验证保存失败后的事务回滚、重试、原文件哈希和已有 URL。
+3. 依次运行 `summary-sdt`、`windows`（仅 Zotero 11）、`interface`、`annotations`、`missing-source`、`classification`、`outline-race`、`outline`、`split-reading-mode`、`metadata` 和 `shutdown`。`windows` 检查多资料库标签页、单独阅读、跨窗口移动和混合关闭。`interface` 在独立窗口检查普通附件布局、悬停提示、双语切换、设置保存与校验，并把截图写入隔离测试目录。`metadata` 使用本地合成 PDF 构造历史版本，验证保存失败后的事务回滚、重试、原文件哈希和已有 URL。
 4. 每次把 `test/host/<名称>-probe.js` 原样复制到 `.work/host/` 下的临时文件，再重命名替换 `probe.js`。测试插件只执行包内与该文件 SHA-256 匹配的探针。等 `probe-result.json` 生成，核对 `ok`、各步骤及错误字段，按探针名移走结果后再继续。首项返回的进程 ID 应与本次实例一致。
 5. 最后一项会请求退出。等本次进程结束，核对 `shutdown-menu-result.json`、连续阅读会话数、阅读位置和样本哈希。验收产物仅留在本机，切勿提交 `.work/`。
 

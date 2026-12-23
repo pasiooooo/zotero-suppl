@@ -427,7 +427,8 @@ test("startup refreshes compatibility and registers the packaged menus for paren
   assert.deepEqual(menus.map(menu => menu.target).sort(), ["main/library/item", "main/menubar/tools", "reader/menubar/file"]);
   const parent = { id: 1, isRegularItem: () => true, isFileAttachment: () => false };
   const pdf = { parentID: parent.id, attachmentFilename: "paper.pdf", isFileAttachment: () => true, isPDFAttachment: () => true, isEditable: () => true };
-  app.selectedParents = () => [parent];
+  Zotero.Items = { get: id => id === parent.id ? parent : null };
+  app.selectedParents = () => assert.fail("Native menu items must take precedence");
   for (const { target, menus: [submenu] } of menus) {
     assert.equal(submenu.icon, "chrome://zotero-suppl/content/icon.svg");
     for (const entry of submenu.menus) assert.match(entry.icon, /^chrome:\/\/zotero-suppl\/content\/menu-(manage|export|library)\.svg$/);
