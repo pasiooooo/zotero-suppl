@@ -1,5 +1,8 @@
 .outline-view {
+  --suppl-outline-indent: 16px;
+  --suppl-outline-joint: -1px;
   --suppl-outline-guide: color-mix(in srgb, var(--fill-secondary, CanvasText) 28%, transparent);
+  --suppl-outline-thread: light-dark(#2563eb, #60a5fa);
   --suppl-outline-current: color-mix(in srgb, var(--accent-blue50, Highlight) 13%, transparent);
 }
 .outline-view ul li > .item { position: relative; }
@@ -14,19 +17,48 @@
   background: color-mix(in srgb, var(--accent-blue50, Highlight) 5%, transparent);
   font-weight: 600;
 }
-.outline-view ul li > .children {
-  border-inline-start: 1px solid var(--suppl-outline-guide);
-  margin-inline-start: 8px;
-  padding-inline-start: 7px;
-}
-.outline-view .children > ul > li > .item::before {
+/* The native chevron starts 3px inside the row. A 2px line at -1px
+   leaves it 2px clear, without moving or rotating its click target. */
+.outline-view ul li > .children { padding-inline-start: var(--suppl-outline-indent); }
+.outline-view .children > ul > li { position: relative; }
+.outline-view .children > ul > li:not(:last-child)::before,
+.outline-view .children > ul > li > .item::before,
+.outline-view .item:has(+ .children > ul > li)::after {
   content: "";
   position: absolute;
-  inset-inline-start: -8px;
-  inset-block-start: 50%;
-  inline-size: 8px;
-  border-block-start: 1px solid var(--suppl-outline-guide);
+  box-sizing: border-box;
+  inset-inline-start: calc(var(--suppl-outline-joint) - var(--suppl-outline-indent));
+  inset-block: 0;
+  --suppl-outline-line: 1px solid var(--suppl-outline-guide);
+  border-inline-start: var(--suppl-outline-line);
   pointer-events: none;
+}
+/* A sibling rail spans its whole subtree. The final elbow stops at the
+   row center even when the title wraps or the last item has children. */
+.outline-view .children > ul > li > .item::before {
+  inset-block-end: calc(50% - 1px);
+  inline-size: calc(var(--suppl-outline-indent) + var(--suppl-outline-stroke, 1px));
+  border-block-end: var(--suppl-outline-line);
+}
+.outline-view .children > ul > li:not(:last-child, :hover) > .item::before {
+  border-inline-start: none;
+}
+.outline-view .children > ul > li > .item:not(:has(> .toggle > svg))::before {
+  inline-size: calc(var(--suppl-outline-indent) + 11px);
+}
+/* Only an actual visible child starts a downward stroke. Filtering can
+   leave an expanded bookmark with an empty list and no arrow. */
+.outline-view .item:has(+ .children > ul > li)::after {
+  inset-inline-start: var(--suppl-outline-joint);
+  inset-block-start: 50%;
+}
+/* On the way to the hovered row, cross preceding siblings vertically
+   without highlighting their elbows or trailing siblings. */
+.outline-view .children > ul > li:hover > .item::before,
+.outline-view .item:has(+ .children > ul > li:hover)::after,
+.outline-view .children > ul:hover > li:not(:hover, :hover ~ li)::before {
+  --suppl-outline-stroke: 2px;
+  --suppl-outline-line: var(--suppl-outline-stroke) solid var(--suppl-outline-thread);
 }
 .outline-view:focus-visible .item.active > .title { outline-width: 3px; }
 .sidebar-toolbar .end:has(> .suppl-outline-toggle) { display: flex; align-items: center; }
@@ -37,7 +69,7 @@
   .outline-view, .outline-view * { scroll-behavior: auto; transition: none; }
 }
 @media (forced-colors: active) {
-  .outline-view { --suppl-outline-guide: GrayText; }
+  .outline-view { --suppl-outline-guide: GrayText; --suppl-outline-thread: Highlight; }
   .outline-view li > .item.active > .title { background: Highlight; color: HighlightText; outline-color: Highlight; }
   .outline-view li:has(> .children .item.active) > .item:not(.active) > .title { background: Canvas; color: CanvasText; }
 }

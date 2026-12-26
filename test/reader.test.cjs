@@ -149,6 +149,27 @@ test("same PDF object references and named destinations route to their own docum
   assert.equal((await composite.getOpenAction()).dest[0], 0);
 });
 
+test("Zotero 11 desktop link scans and text requests use local pages and return global positions", async () => {
+  const input = sources();
+  const composite = new Sequence.CompositeDocument(input);
+  const doc = input[1].doc;
+  doc.getPageDataWithLinks = async function ({ pageIndex, option }) {
+    assert.equal(this, doc);
+    assert.equal(pageIndex, 1);
+    assert.equal(option, true);
+    return { chars: [{ pageIndex }], parsedLinks: [{ position: { pageIndex }, destinationPosition: { pageIndex: 0 } }] };
+  };
+  const scan = { 0: { charCount: 1, overlays: [{ position: { pageIndex: 0 }, destinationPosition: { pageIndex: 1 } }] } };
+  input[0].doc.getLegacyLinks = doc.getLegacyLinks = async () => scan;
+  assert.deepEqual(await composite.getPageDataWithLinks({ pageIndex: 3, option: true }),
+    { chars: [{ pageIndex: 3 }], parsedLinks: [{ position: { pageIndex: 3 }, destinationPosition: { pageIndex: 2 } }] });
+  assert.deepEqual(await composite.getPageDataWithLinks({ pageIndex: 0 }), await input[0].doc.getPageData({ pageIndex: 0 }));
+  const links = await composite.getLegacyLinks();
+  assert.deepEqual(links[0], scan[0]);
+  assert.deepEqual(links[2].overlays, [{ position: { pageIndex: 2 }, destinationPosition: { pageIndex: 3 } }]);
+  assert.equal(scan[0].overlays[0].position.pageIndex, 0);
+});
+
 test("page text, processed references, outline and labels keep all global offsets", async () => {
   const input = sources();
   const composite = new Sequence.CompositeDocument(input);

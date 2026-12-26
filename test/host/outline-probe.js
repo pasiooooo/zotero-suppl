@@ -53,11 +53,14 @@ globalThis.HOST_RESULT = (async () => {
     await test.wait(() => outer.document.getElementById("viewOutline"), "Native outline tab did not render", 20000);
     outer.document.getElementById("viewOutline").click();
     await test.wait(() => host._internalReader._state.outline?.length && host._iframeWindow.wrappedJSObject.document.querySelector(".outline-view"), "Native outline did not render", 30000);
-    host._internalReader._primaryView._iframeWindow.PDFViewerApplication.pdfViewer.currentScaleValue = "2";
     return host;
   }
   async function scroll(host, pageIndex, y, title, view = host._internalReader._primaryView) {
+    // Zotero can display the outline before PDF.js finishes restoring the initial
+    // position. Its second navigation after pagesPromise would undo our scroll.
+    await bounded(view.initializedPromise, "PDF view failed to restore its initial state");
     const viewer = view._iframeWindow.PDFViewerApplication.pdfViewer;
+    viewer.currentScaleValue = "2";
     const target = view._iframeWindow.wrappedJSObject || view._iframeWindow;
     viewer.scrollPageIntoView(Components.utils.cloneInto({ pageNumber: pageIndex + 1,
       destArray: [pageIndex, { name: "XYZ" }, 54, y, null], allowNegativeOffset: true }, target));
@@ -97,6 +100,140 @@ globalThis.HOST_RESULT = (async () => {
     const target = PathUtils.join(test.config.artifacts, name + ".png");
     await IOUtils.write(target, Uint8Array.from(outer.atob(canvas.toDataURL("image/png").split(",")[1]), char => char.charCodeAt(0))); return target;
   }
+  async function checkGuides(host) {
+    const w = Components.utils.waiveXrays(win), reader = host._internalReader, outer = host._iframeWindow.wrappedJSObject;
+    const doc = outer.document, tree = doc.querySelector(".outline-view"), scale = w.devicePixelRatio;
+    const dir = tree.getAttribute("dir"), width = tree.style.width, scheme = reader._state.colorScheme;
+    const row = name => tree.querySelector('li[aria-label="' + name + '"] > .item');
+    const root = row("Main overview"), branch = row("Main introduction"), leaf = row("Main motivation");
+    const checked = [], locks = [], clicks = [];
+    const before = { ...point(reader._primaryView) };
+    const dx = outer.mozInnerScreenX - w.mozInnerScreenX, dy = outer.mozInnerScreenY - w.mozInnerScreenY;
+    // DOM mouseover alone does not activate CSS :hover. Include the same
+    // ancestor chain Gecko would hover, and release all locks on failure.
+    function hover(target) {
+      while (locks.length) win.InspectorUtils.removePseudoClassLock(locks.pop(), ":hover");
+      for (let node = target; node && node !== tree; node = node.parentElement) {
+        win.InspectorUtils.addPseudoClassLock(node, ":hover");
+        locks.push(node);
+      }
+    }
+    async function capture(name, active = null) {
+      await Zotero.Promise.delay(120);
+      const rect = tree.getBoundingClientRect();
+      const left = Math.floor(dx + rect.x), top = Math.floor(dy + rect.y);
+      const bounds = new w.DOMRect(left, top, Math.ceil(rect.width), Math.ceil(rect.height));
+      const canvas = w.document.createElementNS("http://www.w3.org/1999/xhtml", "canvas");
+      canvas.width = Math.round(bounds.width * scale); canvas.height = Math.round(bounds.height * scale);
+      const bitmap = await w.docShell.browsingContext.currentWindowGlobal.drawSnapshot(bounds, scale, "#ffffff");
+      const ctx = canvas.getContext("2d");
+      ctx.drawImage(bitmap, 0, 0); bitmap.close();
+      await IOUtils.write(PathUtils.join(test.config.artifacts, name + ".png"),
+        Uint8Array.from(w.atob(canvas.toDataURL().split(",")[1]), char => char.charCodeAt(0)));
+      if (active === null || w.matchMedia("(forced-colors: active)").matches) return;
+
+      // Use the actual SVG edges and row centers, independent of the
+      // plugin's offsets. Require a connected path at device resolution.
+      const sign = outer.getComputedStyle(tree).direction === "rtl" ? -1 : 1;
+      const center = node => Math.round((node.top + node.height / 2 + dy - top) * scale);
+      const [a, b] = [root, branch].map(node => {
+        const icon = node.querySelector(".toggle svg").getBoundingClientRect();
+        const x = Math.round(((sign > 0 ? icon.left : icon.right) + dx - left) * scale) - (sign < 0 ? 1 : 0);
+        return { x, y: center(icon) };
+      });
+      const end = center(leaf.getBoundingClientRect()), span = (b.x - a.x) * sign;
+      test.assert(Math.abs(span - 16 * scale) < 1.1, name + " changed native indentation");
+      const pixels = ctx.getImageData(0, 0, canvas.width, canvas.height).data;
+      const ink = (x, y) => {
+        const i = 4 * (y * canvas.width + x);
+        if (active) return pixels[i + 2] - pixels[i] > 70;
+        return Math.abs(pixels[i] - pixels[4 * (y * canvas.width + 2)]) > 12;
+      };
+      const stem = a.x - sign * Math.round(4 * scale);
+      const limit = span + Math.round(23 * scale);
+      const queue = [-1, 0, 1].map(x => [x, a.y + Math.round(2 * scale)]);
+      const seen = new Set();
+      let reached = false;
+      while (queue.length) {
+        const [i, y] = queue.pop(), key = y * canvas.width + i;
+        if (i < -2 || i > limit || y < a.y - 2 || y > end + 3 || seen.has(key) || !ink(stem + sign * i, y)) continue;
+        seen.add(key);
+        if (i === limit && Math.abs(y - end) <= 2 * scale) reached = true;
+        queue.push([i - 1, y], [i + 1, y], [i, y - 1], [i, y + 1]);
+      }
+      test.assert(reached, name + " disconnected near the arrow " + JSON.stringify({ a, b, end, scale, visited: seen.size }));
+      for (const { x, y } of [a, b]) {
+        for (let i = 1; i <= Math.floor(2 * scale); i++) for (let j = -4; j <= 4; j++) {
+          test.assert(!ink(x - sign * i, y + j), name + " painted in the arrow margin");
+        }
+      }
+      for (const [x, y] of [[stem, b.y], [stem + sign * span, end]]) {
+        for (let i = -1; i <= 1; i++) test.assert(!ink(x + i, y + Math.round(4 * scale)), name + " left a trailing rail");
+      }
+      checked.push({ name, span, visited: seen.size });
+    }
+    const css = (node, pseudo) => outer.getComputedStyle(node, pseudo);
+    const toggle = async expanded => {
+      const arrow = branch.querySelector(".toggle"), bounds = arrow.getBoundingClientRect();
+      const x = bounds.x + bounds.width / 2, y = bounds.y + bounds.height / 2;
+      const target = doc.elementFromPoint(x, y);
+      test.assert(target?.closest(".toggle") === arrow, "Guide intercepted an outline arrow click");
+      const onClick = event => {
+        clicks.push({ element: event.target.localName, trusted: event.isTrusted, expanded });
+      };
+      // Options objects from the privileged scope lose their properties in
+      // the reader realm. Explicitly detach instead of relying on once.
+      arrow.addEventListener("click", onClick, true);
+      try {
+        if (typeof win.synthesizeMouseEvent === "function") {
+          for (const type of ["mousemove", "mousedown", "mouseup"]) {
+            win.synthesizeMouseEvent(type, x + dx, y + dy, {
+              identifier: win.windowUtils.DEFAULT_MOUSE_POINTER_ID, button: 0, clickCount: 1,
+              modifiers: 0, inputSource: win.MouseEvent.MOZ_SOURCE_MOUSE
+            }, { isDOMEventSynthesized: true });
+          }
+        } else arrow.click();
+        await test.wait(() => branch.classList.contains("expanded") === expanded && !!row("Main motivation") === expanded,
+          "Native arrow did not toggle the correct branch", 5000);
+      } finally { arrow.removeEventListener("click", onClick, true); }
+      test.assert((css(branch, "::after").content !== "none") === expanded, "Wrong outgoing line after toggling");
+    };
+    try {
+      for (const theme of ["light", "dark"]) {
+        reader.setColorScheme(theme);
+        test.assert(doc.documentElement.dataset.colorScheme === theme, "Missing reader theme " + theme);
+        const name = theme === "light" ? "pdf-outline" : "pdf-outline-dark";
+        hover(null); await capture(name + "-idle", false);
+        hover(leaf); await capture(name, true);
+      }
+      tree.setAttribute("dir", "rtl");
+      test.assert(parseFloat(css(branch, "::after").borderRightWidth) > 0, "RTL outline did not mirror");
+      await capture("pdf-outline-rtl", true);
+      tree.setAttribute("dir", "ltr"); reader.setColorScheme("light");
+      tree.style.width = "139px";
+      test.assert(branch.getBoundingClientRect().height > root.getBoundingClientRect().height, "Heading did not wrap");
+      await capture("pdf-outline-wrap", true);
+      tree.style.width = width;
+      hover(row("Analysis workflow"));
+      await capture("pdf-outline-sibling");
+      const preceding = row("Study region");
+      test.assert(css(preceding.parentElement, "::before").borderInlineStartColor === css(row("Analysis workflow"), "::before").borderBlockEndColor
+        && css(preceding, "::before").borderBlockEndColor !== css(preceding.parentElement, "::before").borderInlineStartColor,
+        "Hover highlighted a sibling branch or missed its through line");
+      hover(null);
+      await toggle(false); await capture("pdf-outline-collapsed"); await toggle(true);
+      test.assert(clicks.length === 2 && (typeof win.synthesizeMouseEvent !== "function" || clicks.every(c => c.trusted)),
+        "Unexpected outline arrow clicks " + JSON.stringify(clicks));
+      const after = point(reader._primaryView);
+      test.assert(activeTitle(host) === "Main motivation" && after.pageNumber === before.pageNumber && after.top === before.top,
+        "Hover or arrow clicks changed the current heading or reading position");
+      return { scale, checked, wrapped: true, sibling: true, clicks, pageNumber: after.pageNumber, top: after.top };
+    } finally {
+      hover(null); tree.style.width = width;
+      if (dir === null) tree.removeAttribute("dir"); else tree.setAttribute("dir", dir);
+      reader.setColorScheme(scheme);
+    }
+  }
   try {
     for (const name of ["autoProcessImports", "autoClassify"]) Zotero.Prefs.set(prefix + name, false, true);
     const onlyMain = await create("Outline MAIN-only fixture", ["Outline_main.pdf"], ["MAIN"]);
@@ -107,14 +244,16 @@ globalThis.HOST_RESULT = (async () => {
       test.assert(outline[0].expanded && outline[0].items[0].expanded, "Deep active heading ancestors stayed collapsed");
       const outer = mainHost._iframeWindow.wrappedJSObject;
       const title = outer.document.querySelector(".outline-view .item.active .title");
-      const guides = [...outer.document.querySelectorAll(".outline-view .children")].filter(node => parseFloat(outer.getComputedStyle(node).borderInlineStartWidth) > 0);
+      const guides = [...outer.document.querySelectorAll(".outline-view .item")].filter(node =>
+        parseFloat(outer.getComputedStyle(node, "::after").borderInlineStartWidth) > 0);
       result.styleDiagnostic = { fontWeight: outer.getComputedStyle(title).fontWeight,
-        children: [...outer.document.querySelectorAll(".outline-view .children")].map(node => ({ border: outer.getComputedStyle(node).borderInlineStartWidth, markup: node.outerHTML.slice(0, 180) })),
+        guides: guides.map(node => ({ border: outer.getComputedStyle(node, "::after").borderInlineStartWidth, title: node.textContent.trim() })),
         styles: [...outer.document.querySelectorAll("[data-suppl-outline-style]")].map(node => ({ href: node.href, sheet: !!node.sheet })) };
       await persist();
       test.assert(guides.length >= 2 && Number(outer.getComputedStyle(title).fontWeight) >= 600, "Guide lines or current heading emphasis are missing");
       return { ...position, expandedDepth: 2, guideLines: guides.length, screenshot: await screenshot(mainHost, "v026-outline-main") };
     });
+    await step("continuous outline guides, hover paths, wrapped headings and native arrow clicks", () => checkGuides(mainHost));
     await step("native collapse remains stable for repeat stats and expands after a real scroll", async () => {
       const outer = mainHost._iframeWindow.wrappedJSObject;
       const title = [...outer.document.querySelectorAll(".outline-view .title")].find(node => node.textContent.trim() === "Main overview");
@@ -128,6 +267,12 @@ globalThis.HOST_RESULT = (async () => {
       return { repeats: 20, manualCollapsePreserved: true, movementRestored: true };
     });
     await step("native outline search keeps ancestor context, pauses follow and resumes when cleared", async () => {
+      await search(mainHost, "Main overview");
+      const outer = mainHost._iframeWindow.wrappedJSObject;
+      await test.wait(() => outer.document.querySelectorAll(".outline-view .item").length === 1, "Search did not hide descendants");
+      const only = outer.document.querySelector(".outline-view .item");
+      test.assert(only.textContent.trim() === "Main overview" && !only.querySelector(".toggle svg")
+        && outer.getComputedStyle(only, "::after").content === "none", "Search left an orphaned line or arrow");
       await search(mainHost, "SAMPLING");
       await test.wait(() => nodes(mainHost._internalReader._state.outline).some(node => node.title === "Sampling details" && node.matched), "Deep search match did not appear");
       const frozen = JSON.stringify(mainHost._internalReader._state.primaryViewStats.outlinePath);
@@ -190,7 +335,6 @@ globalThis.HOST_RESULT = (async () => {
       internal.toggleHorizontalSplit(true);
       await test.wait(() => internal._secondaryView?._iframeWindow?.PDFViewerApplication?.pdfDocument, "Native secondary PDF did not initialize", 30000);
       await bounded(internal._secondaryView.initializedPromise, "Native secondary view state did not finish initializing");
-      internal._secondaryView._iframeWindow.PDFViewerApplication.pdfViewer.currentScaleValue = "2";
       internal.focusView(false);
       const secondary = await scroll(mainHost, 1, 400, "Sampling details", internal._secondaryView);
       internal._primaryView._updateViewStats();
@@ -207,8 +351,8 @@ globalThis.HOST_RESULT = (async () => {
       const before = tree.getAttribute("dir"), scheme = mainHost._internalReader._state.colorScheme;
       try {
         tree.setAttribute("dir", "rtl"); mainHost._internalReader.setColorScheme("dark");
-        const guide = outer.document.querySelector(".outline-view .children");
-        test.assert(parseFloat(outer.getComputedStyle(guide).borderRightWidth) > 0, "RTL guide did not move to the logical start edge");
+        const guide = outer.document.querySelector(".outline-view .item.expanded");
+        test.assert(parseFloat(outer.getComputedStyle(guide, "::after").borderRightWidth) > 0, "RTL guide did not move to the logical start edge");
         test.assert(html.dataset.colorScheme === "dark", "Native dark theme did not apply");
         return { logicalBorder: true, colorScheme: html.dataset.colorScheme, screenshot: await screenshot(mainHost, "v026-outline-rtl-dark") };
       } finally { if (before === null) tree.removeAttribute("dir"); else tree.setAttribute("dir", before); mainHost._internalReader.setColorScheme(scheme); }
@@ -219,12 +363,18 @@ globalThis.HOST_RESULT = (async () => {
       const { AddonManager } = ChromeUtils.importESModule("resource://gre/modules/AddonManager.sys.mjs");
       const addon = await AddonManager.getAddonByID(app.id);
       const outer = mainHost._iframeWindow.wrappedJSObject, oldApp = Zotero.Suppl;
+      const tree = win.ZoteroPane.libraryView?.getElement("zotero-collections-tree") || win.document.getElementById("zotero-collections-tree");
+      test.assert(tree.hasAttribute("data-suppl-collection-tree"), "Classification tree not attached before disable");
       test.assert(outer.document.querySelector("[data-suppl-outline-style]"), "Enhancer stylesheet was missing before disable");
       await addon.disable();
       await test.wait(() => !Zotero.Suppl && oldApp.outlineReaders.size === 0 && !outer.document.querySelector("[data-suppl-outline-style]"),
         "Disable did not restore outline ownership", 60000);
+      test.assert(!tree.hasAttribute("data-suppl-collection-tree") && !win.document.querySelector("[data-suppl-collection-tree-style]"),
+        "Disable retained collection guides");
       await addon.enable();
       await test.wait(() => Zotero.Suppl?.ready && Zotero.Suppl.outlineReaders.get(mainHost)?.restore, "Re-enable did not attach to the existing PDF", 60000);
+      test.assert(tree.hasAttribute("data-suppl-collection-tree") && win.document.querySelectorAll("[data-suppl-collection-tree-style]").length === 1,
+        "Re-enable did not restore one copy of collection guides");
       await scroll(mainHost, 0, 570, "Main introduction");
       return { disabledRemovedStyle: true, disabledReleasedReaders: true, existingReaderReinstalled: true };
     });

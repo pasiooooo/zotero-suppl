@@ -253,6 +253,26 @@ test("Zotero 11 menus use the originating window and native selection even when 
   } finally { await app.shutdown(); }
 });
 
+test("Zotero 11 continuous opens keep the original window during file checks without overriding explicit windows", async () => {
+  const opened = [], first = {}, second = {};
+  let active = first;
+  const { app, item, record } = fixture(async (_id, _location, options) => { opened.push(options.window); });
+  Zotero.version = "11.0";
+  Zotero.getMainWindow = () => active;
+  app.setMetadata(item, { ...record, role: "MAIN", numbered: false });
+  app.recordsFor = async () => [];
+  app.requireFiles = async () => { active = second; };
+  try {
+    const options = Object.freeze({ allowDuplicate: true });
+    await Zotero.Reader.open(item.id, null, options);
+    await Zotero.Reader.open(item.id, null, { window: first });
+    await Zotero.Reader.open(item.id);
+    assert.strictEqual(opened[0], first);
+    assert.strictEqual(opened[1], first);
+    assert.strictEqual(opened[2], second);
+  } finally { await app.shutdown(); }
+});
+
 test("Zotero 11 read separately bypasses continuous reading only in the new window's own tab load", async () => {
   const native = { itemID: 10 }, opened = [];
   const { app, item, record } = fixture(async (id, _, options) => { opened.push(options.window); return native; });

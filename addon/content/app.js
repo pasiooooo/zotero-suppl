@@ -60,6 +60,10 @@
         src: this.rootURI + "content/prefs.xhtml", scripts: [this.rootURI + "content/prefs.js"]
       });
       this.registerMenus();
+      const treePref = Zotero.Prefs.registerObserver("extensions.zotero-suppl.collectionGuides", () => {
+        for (const entry of this.libraryViews.values()) this.updateCollectionGuides(entry);
+      }, true);
+      this.restores.push(() => Zotero.Prefs.unregisterObserver(treePref));
       for (const win of Zotero.getMainWindows()) this.addWindow(win);
       this.ready = true;
     }
@@ -407,6 +411,11 @@
         let ordered;
         const continuousMain = app.active && !single && app.pref("continuous", true) && record?.role === "MAIN" && record.current;
         if (continuousMain) {
+          // Native Reader.open resolves its default owner at call time. Preserve
+          // that window while metadata and missing-file checks are pending.
+          if (!options?.window && !options?.openInWindow && Number.parseInt(Zotero.version, 10) >= 11) {
+            args[2] = { ...options, window: Zotero.getMainWindow() };
+          }
           try {
             const parent = Zotero.Items.get(item.parentID);
             const resolved = M.resolveMaterials(await app.recordsFor(parent));
@@ -1021,17 +1030,34 @@
       return button;
     }
 
+    updateCollectionGuides(entry) {
+      try {
+        if (this.active && this.pref("collectionGuides", true)) {
+          entry.restoreTree ??= globalThis.SupplCollectionTree?.install(entry.tree, entry.libraryView);
+        } else {
+          entry.restoreTree?.();
+          entry.restoreTree = null;
+        }
+      } catch (error) { Zotero.logError(error); }
+    }
+
     addLibraryView(win, libraryView) {
       if (!this.active || !win || !libraryView || libraryView.loaded === false || this.libraryViews.has(libraryView)) return;
-      const anchor = libraryView.getElement("zotero-tb-note-add");
-      const toolbar = libraryView.getElement("zotero-items-toolbar") || anchor?.parentNode;
-      const button = this.createToolbarButton(win, toolbar, anchor, libraryView);
-      if (button) this.libraryViews.set(libraryView, { win, button });
+      const legacy = libraryView === win.ZoteroPane;
+      const get = id => legacy ? win.document.querySelector("#" + id) : libraryView.getElement(id);
+      const anchor = get("zotero-tb-note-add");
+      const toolbar = get("zotero-items-toolbar") || (legacy && get("zotero-toolbar")) || anchor?.parentNode;
+      const button = this.createToolbarButton(win, toolbar, anchor, legacy ? undefined : libraryView);
+      const entry = { win, button, libraryView, tree: get("zotero-collections-tree") };
+      this.libraryViews.set(libraryView, entry);
+      this.updateCollectionGuides(entry);
     }
 
     removeLibraryView(_win, libraryView) {
-      this.libraryViews.get(libraryView)?.button.remove();
+      const entry = this.libraryViews.get(libraryView);
       this.libraryViews.delete(libraryView);
+      entry?.button?.remove();
+      entry?.restoreTree?.();
     }
 
     addWindow(win) {
@@ -1045,19 +1071,15 @@
       };
       win.ZoteroPane.viewItems = wrapped;
       const doc = win.document;
-      let button;
       if (Array.isArray(win.ZoteroPane.libraryViews)) {
         for (const view of win.ZoteroPane.libraryViews) {
           if (view?.loaded !== false) this.addLibraryView(win, view);
         }
       } else if (doc?.querySelector && doc.createXULElement) {
-        const anchor = doc.querySelector("#zotero-tb-note-add");
-        const toolbar = doc.querySelector("#zotero-items-toolbar") || doc.querySelector("#zotero-toolbar") || anchor?.parentNode;
-        button = this.createToolbarButton(win, toolbar, anchor);
+        this.addLibraryView(win, win.ZoteroPane);
       }
       this.windows.set(win, () => {
         if (win.ZoteroPane.viewItems === wrapped) win.ZoteroPane.viewItems = original;
-        button?.remove();
         for (const [view, entry] of [...this.libraryViews.entries()]) {
           if (entry.win === win) this.removeLibraryView(win, view);
         }
@@ -1091,6 +1113,7 @@
       try { await this.reader?.shutdown(options); } catch (error) { Zotero.logError(error); }
       for (const win of this.managerWindows) win.close();
       for (const win of [...this.windows.keys()]) this.removeWindow(win);
+      for (const view of this.libraryViews.keys()) this.removeLibraryView(null, view);
       for (const restore of this.restores.reverse()) restore();
       for (const id of this.menuIDs || []) Zotero.MenuManager.unregisterMenu(id);
       if (this.paneID) Zotero.PreferencePanes.unregister(this.paneID);

@@ -28,6 +28,7 @@ function fixture() {
   supplement.content[0].content[0].refs = [[1, 0, 0]];
   supplement.content[1].content[0].backRefs = [[0, 0]];
   supplement.content[0].content[0].ref = [1];
+  supplement.content[0].content[0].target = { position: { pageIndex: 1 } };
   return [{ key: "MAIN0001", itemID: 101, title: "main", role: "MAIN", structure: main },
     { key: "SUPP0001", itemID: 202, title: "supplement-01", role: "SUPPLEMENT", structure: supplement }];
 }
@@ -47,6 +48,7 @@ test("SDT merge shifts source-local anchors, reference paths and page ranges wit
   assert.deepEqual(merged.content[1].content[0].refs, [[2, 0, 0]]);
   assert.deepEqual(merged.content[2].content[0].backRefs, [[1, 0]]);
   assert.deepEqual(merged.content[1].content[0].ref, [2]);
+  assert.equal(merged.content[1].content[0].target.position.pageIndex, 2);
   assert.deepEqual(merged.catalog.pages[1].contentRange, [[1, 0, 0], [1, 0, 10]]);
   assert.deepEqual(merged.catalog.pages[2].contentRange, [[2], [3]]);
   assert.equal(merged.catalog.pages[2].rotation, 90);

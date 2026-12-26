@@ -36,7 +36,11 @@ class Node {
 function appFixture() {
   const registrations = [];
   const Zotero = {
-    locale: "zh-CN", Prefs: { get: () => undefined },
+    locale: "zh-CN", Prefs: { get: () => undefined, registerObserver(key, callback, global) {
+      assert.equal(key, "extensions.zotero-suppl.collectionGuides");
+      assert.equal(global, true);
+      return callback;
+    }, unregisterObserver() {} },
     DataDirectory: { dir: "/data" }, DB: { columnQueryAsync: async () => [] },
     Reader: { _readers: [], registerEventListener() {} },
     Notifier: { registerObserver: () => 1 }, getMainWindows: () => [],

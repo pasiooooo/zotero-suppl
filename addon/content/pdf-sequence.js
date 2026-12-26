@@ -198,6 +198,31 @@
       return shiftPages(await source.doc.getPageData({ ...data, pageIndex }), source.offset);
     }
 
+    // Zotero 11's desktop viewer asks for link-aware text and a document-wide
+    // link scan. Falling through the proxy would send both to the main PDF.
+    async getPageDataWithLinks(data) {
+      const { source, pageIndex } = this.sequence.at(data.pageIndex);
+      if (!source.doc.getPageDataWithLinks) return this.getPageData(data);
+      return shiftPages(await source.doc.getPageDataWithLinks({ ...data, pageIndex }), source.offset);
+    }
+
+    async getLegacyLinks() {
+      const pages = {};
+      await Promise.all(this.sources.map(async source => {
+        let links;
+        try { links = await source.doc.getLegacyLinks?.(); }
+        catch (error) {
+          // A cancelled scan during reload must not discard other PDFs' links.
+          if (!source.doc.loadingTask?.destroyed) console.warn("Failed to detect PDF links for " + source.key, error);
+          return;
+        }
+        for (const [page, value] of Object.entries(links || {})) {
+          pages[this.sequence.global(source, Number(page))] = shiftPages(value, source.offset);
+        }
+      }));
+      return pages;
+    }
+
     async getProcessedData(data) {
       const results = await Promise.all(this.sources.map(source => source.doc.getProcessedData(data)));
       const pages = {};
@@ -355,6 +380,24 @@
     };
   }
 
+  // The Zotero 11 PDF view reads blocks directly, independently of Reading
+  // Mode. Expose the same merged snapshot to its page and search projections.
+  function textReader(structure) {
+    const { content, catalog, metadata, schemaVersion } = structure;
+    return {
+      header: { schemaVersion },
+      index: { chunkBlockStarts: [0, content.length] },
+      getMetadata: async () => metadata,
+      getCatalog: async () => catalog,
+      getTopLevelBlockCount: () => content.length,
+      async getBlocks(start, end) {
+        if (!Number.isInteger(start) || !Number.isInteger(end) || start > end || end < 0) return [];
+        return content.slice(Math.max(0, start), end + 1);
+      },
+      materialize: async () => structure,
+    };
+  }
+
   function installReader(reader, bridge) {
     if (!reader?._annotationManager || !reader.reload || !reader._updateState) {
       throw new Error("Unsupported Zotero reader annotation interface");
@@ -393,6 +436,8 @@
       return update.call(this, { ...state, ...(state.splitType ? { splitType: null } : {}) }, ...args);
     }, restore);
     const loadSDT = reader._loadSDT;
+    const session = typeof reader._sdtDocumentSession?.getDocument === "function"
+      && typeof reader._sdtDocumentSession.getReader === "function" ? reader._sdtDocumentSession : null;
     let sdtActive = true, sdtGeneration = 0, sdtPromise = null;
     if (typeof reader._createView === "function") {
       const createView = reader._createView;
@@ -400,6 +445,14 @@
         const view = createView.apply(this, args);
         if (args[2]?.sdt || typeof view?.setSidebarView !== "function") return view;
         const current = () => sdtActive && reader._primaryView === view;
+        // The lower-resolution SDT outline can arrive after the PDF bookmarks
+        // and replace named destinations. Keep getOutline2 as the sole owner.
+        if (typeof view._handleDocumentMetadata === "function") {
+          const handle = view._handleDocumentMetadata;
+          replace(view, "_handleDocumentMetadata", function ({ outline, ...metadata } = {}) {
+            return handle.call(this, metadata);
+          }, restore);
+        }
         replace(view, "setSidebarView", async function (sidebarView) {
           if (!this._primary || sidebarView !== "outline" || this._outline) return;
           let app, document;
@@ -452,7 +505,7 @@
         const current = () => sdtActive && generation === sdtGeneration;
         sdtPromise = (async () => {
           if (typeof loadSDT !== "function") throw new Error("Unsupported native SDT loader");
-          const original = await loadSDT.call(context);
+          const original = await (session ? session.getDocument() : loadSDT.call(context));
           if (!current()) throw new Error("Continuous SDT request became stale after reload or restore");
           if (!original?.mapper || typeof original.mapper.constructor !== "function") {
             context._sdt = context._sdtPromise = null;
@@ -475,6 +528,15 @@
       }
       return sdtPromise;
     }, restore);
+    if (session) {
+      const getDocument = reader._loadSDT;
+      replace(reader, "_sdtDocumentSession", {
+        getLoadedDocument: () => sdtActive ? reader._sdt : null,
+        getDocument,
+        getReader: async () => textReader((await getDocument()).structure),
+        reset: () => session.reset(),
+      }, restore);
+    }
     const reload = reader.reload;
     replace(reader, "reload", function (...args) {
       const generation = ++sdtGeneration;

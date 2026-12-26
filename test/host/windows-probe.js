@@ -35,8 +35,11 @@ globalThis.HOST_RESULT = (async () => {
     assert(moved && duplicate.tabID === moved && app.reader.sessions.get(duplicate) === session,
       "Moving the continuous tab lost its session");
     const targetTabs = target.Zotero_Tabs, libraryID = targetTabs.addLibraryTab();
-    await target.ZoteroPane.waitForLibraryView(libraryID);
+    const library = await target.ZoteroPane.waitForLibraryView(libraryID);
+    const tree = library.getElement("zotero-collections-tree");
+    await wait(() => tree.hasAttribute("data-suppl-collection-tree"), "Second window has no collection guides");
     await targetTabs.close([libraryID, moved]);
+    assert(!tree.hasAttribute("data-suppl-collection-tree"), "Closed second-window library retained collection hooks");
     assert(session.closed && !session.cleanupErrors.length && !app.reader.sessions.has(duplicate), "Mixed tab cleanup failed");
     assert(app.reader.sessions.get(reader) === test.session && !test.session.closed, "Source window was affected");
     target.close();

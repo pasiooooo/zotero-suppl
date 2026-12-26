@@ -8,7 +8,7 @@ globalThis.HOST_RESULT = (async () => {
     "Installed package differs from the build");
   assert(!app.managerWindows.size && !Services.wm.getMostRecentWindow("zotero:pref"), "UI test needs its own windows");
   const prefix = "extensions.zotero-suppl.";
-  const saved = new Map(["language", "autoProcessImports", "outlineDepth", "excludePatterns", "suffix.SUPPLEMENT"]
+  const saved = new Map(["language", "collectionGuides", "autoProcessImports", "outlineDepth", "excludePatterns", "suffix.SUPPLEMENT"]
     .map(name => [name, Services.prefs.prefHasUserValue(prefix + name) ? app.pref(name) : undefined]));
   const parent = new Zotero.Item("journalArticle");
   const result = { packageSHA256, hostVersion: Zotero.version, screenshots: [], layouts: [] };
@@ -86,7 +86,8 @@ globalThis.HOST_RESULT = (async () => {
   async function hover(target) {
     const tip = managerNode("#suppl-tip");
     target.dispatchEvent(new manager.PointerEvent("pointerover", { bubbles: true, pointerType: "mouse" }));
-    await wait(() => !tip.hidden && tip.textContent === target.dataset.tip, "Missing native window tooltip", 3000);
+    await wait(() => !tip.hidden && tip.textContent === target.dataset.tip,
+      "Missing native window tooltip for " + (target.id || target.textContent) + " " + target.dataset.tip, 5000);
     const bounds = tip.getBoundingClientRect();
     assert(bounds.left >= 0 && bounds.right <= manager.innerWidth && bounds.top >= 0 && bounds.bottom <= manager.innerHeight,
       "Tooltip extends outside the manager");
@@ -150,7 +151,7 @@ globalThis.HOST_RESULT = (async () => {
       "Preference pane did not initialize", 15000);
     prefs.resizeTo(980, Math.min(960, prefs.screen.availHeight));
     const switches = [...prefs.document.querySelectorAll(".suppl-settings [data-suppl-pref]")];
-    assert(switches.length === 4, "Expected four native switches");
+    assert(switches.length === 5, "Expected five native switches");
     assert(switches.some(node => node.checked) && switches.some(node => !node.checked), "Need both switch states");
     await captureThemes(prefs, "preferences", switches); measure(field(".suppl-settings"), "preferences");
     const numberRight = field("#suppl-outline-depth").getBoundingClientRect().right;
@@ -165,6 +166,14 @@ globalThis.HOST_RESULT = (async () => {
         `${name} misaligned: inset ${inset}, center offset ${centerDelta}, right offset ${edgeDelta}`);
       return { name, inset, centerDelta, edgeDelta };
     });
+    const guides = field('[data-suppl-pref="collectionGuides"]');
+    const tree = win.ZoteroPane.libraryView?.getElement("zotero-collections-tree") || win.document.getElementById("zotero-collections-tree");
+    assert(guides.checked && tree.hasAttribute("data-suppl-collection-tree"), "Collection guides not enabled by default");
+    guides.click();
+    await wait(() => !tree.hasAttribute("data-suppl-collection-tree") && !tree.querySelector("[data-suppl-tree-line]"),
+      "Collection guides remained after disabling");
+    guides.click();
+    await wait(() => tree.hasAttribute("data-suppl-collection-tree"), "Collection guides did not return");
     const auto = field('[data-suppl-pref="autoProcessImports"]');
     auto.click(); assert(app.pref("autoProcessImports") === true, "Native switch did not save");
     auto.click(); assert(app.pref("autoProcessImports") === false, "Native switch did not revert");

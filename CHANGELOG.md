@@ -2,6 +2,22 @@
 
 [English](#english) · [简体中文](#简体中文)
 
+## [0.3.3] · 2026-12-26
+
+### English
+
+- Added collection tree guides and a highlighted path on hover. Lines connect beside the expand arrows and stay aligned as each library tab scrolls. Turn the guides off in Zotero Suppl settings.
+- PDF outline guides now bend beside the expand arrows and stop at the last child. Hover over a heading to trace its path, even when the title wraps.
+- Continuous reading keeps the window where the PDF was opened while Suppl checks the files.
+- Fixed missing text and links on supplemental pages in Zotero 11. Native search now maps matches across the full sequence of PDFs.
+
+### 简体中文
+
+- 增加分类树引导线和悬停路径高亮。引导线在展开箭头旁连续转折，随各资料库标签页独立滚动。可在 Zotero Suppl 设置中关闭。
+- PDF 大纲引导线在展开箭头旁连续转折，到最后一个子标题处结束。悬停时高亮上级路径，标题换行后仍与箭头对齐。
+- 修复连续阅读检查文件期间切换窗口导致 PDF 打开到其他窗口的问题。
+- 修复 Zotero 11 连续阅读时补充 PDF 缺少文字和链接的问题。原生搜索可跨文件定位到正确页面。
+
 ## [0.3.2] · 2026-12-23
 
 ### English

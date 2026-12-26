@@ -1,0 +1,97 @@
+[data-suppl-collection-tree] {
+  --suppl-tree-indent: 16px;
+  --suppl-tree-root-x: 5px;
+  --suppl-tree-guide: #d1d5db;
+  --suppl-tree-thread: #2563eb;
+  --suppl-tree-start: left;
+  --suppl-tree-end: right;
+}
+
+/* Zotero sets dir on the HTML table inside the XUL pane. */
+[data-suppl-collection-tree] .virtualized-table:dir(rtl) {
+  --suppl-tree-start: right;
+  --suppl-tree-end: left;
+}
+
+@media (prefers-color-scheme: dark) {
+  [data-suppl-collection-tree] {
+    --suppl-tree-guide: rgba(255, 255, 255, 0.25);
+    --suppl-tree-thread: #60a5fa;
+  }
+}
+
+[data-suppl-collection-tree] .virtualized-table:focus-within .row.selected {
+  --suppl-tree-guide: color-mix(in srgb, currentColor 40%, transparent);
+  --suppl-tree-thread: currentColor;
+}
+
+@media (forced-colors: active) {
+  [data-suppl-collection-tree] {
+    --suppl-tree-guide: GrayText;
+    --suppl-tree-thread: Highlight;
+  }
+  [data-suppl-collection-tree] .virtualized-table:focus-within .row.selected {
+    --suppl-tree-guide: HighlightText;
+    --suppl-tree-thread: HighlightText;
+  }
+}
+
+[data-suppl-collection-tree] .row[data-suppl-tree-line][aria-level="2"] .cell-text {
+  font-weight: 700 !important;
+}
+
+[data-suppl-collection-tree] .row[data-suppl-tree-line][aria-level="3"] .cell-text {
+  font-weight: 400 !important;
+  font-style: normal !important;
+}
+
+[data-suppl-collection-tree] .row[data-suppl-tree-line]:not([aria-level="2"], [aria-level="3"]) .cell-text {
+  font-style: italic !important;
+}
+
+/* A native twisty is 16px wide with 4px of padding. Join the two legs
+   at its leading edge, leaving 2px clear of the chevron. The root guide
+   sits inside the row's rounded corners. All ink stays in the background. */
+[data-suppl-collection-tree] :is(#collection-tree, .virtualized-table) .row[data-suppl-tree-line]:not(.drop) {
+  --suppl-tree-x: calc(var(--suppl-tree-indent) * var(--suppl-tree-col));
+  --suppl-tree-base-x: max(var(--suppl-tree-root-x), var(--suppl-tree-x));
+  --suppl-tree-joint-x: calc(var(--suppl-tree-x) + var(--suppl-tree-indent));
+  --suppl-tree-path-x: calc(var(--suppl-tree-indent) * var(--suppl-tree-pass, var(--suppl-tree-col)));
+  --suppl-tree-base: linear-gradient(var(--suppl-tree-guide), var(--suppl-tree-guide));
+  --suppl-tree-path: linear-gradient(var(--suppl-tree-thread), var(--suppl-tree-thread));
+  background-repeat: no-repeat !important;
+  /* Active path, ancestor rails, then the current row's incoming,
+     horizontal and outgoing segments. The arms include the joint pixel. */
+  background-image:
+    var(--suppl-tree-path), var(--suppl-tree-path), var(--suppl-tree-path),
+    var(--suppl-tree-base),
+    repeating-linear-gradient(to var(--suppl-tree-end), var(--suppl-tree-guide) 0 1px, transparent 1px var(--suppl-tree-indent)),
+    var(--suppl-tree-base), var(--suppl-tree-base), var(--suppl-tree-base) !important;
+  background-size:
+    2px var(--suppl-in, 0%), var(--suppl-elbow, 0px) 2px, 2px var(--suppl-out, 0%),
+    var(--suppl-tree-root-width, 1px) 100%,
+    max(0px, calc(var(--suppl-tree-x) - var(--suppl-tree-indent))) 100%,
+    1px var(--suppl-guide-height, 100%),
+    calc(var(--suppl-tree-joint-x) - var(--suppl-tree-base-x) + 1px) 1px,
+    1px var(--suppl-tree-child, 0%) !important;
+  background-position:
+    var(--suppl-tree-start) var(--suppl-tree-path-x) top 0,
+    var(--suppl-tree-start) var(--suppl-tree-path-x) center,
+    var(--suppl-tree-start) var(--suppl-tree-joint-x) bottom 0,
+    var(--suppl-tree-start) var(--suppl-tree-root-x) top 0,
+    var(--suppl-tree-start) var(--suppl-tree-indent) top 0,
+    var(--suppl-tree-start) var(--suppl-tree-base-x) top 0,
+    var(--suppl-tree-start) var(--suppl-tree-base-x) center,
+    var(--suppl-tree-start) var(--suppl-tree-joint-x) bottom 0 !important;
+}
+
+[data-suppl-tree-line][aria-level="2"] { --suppl-tree-root-width: 0px; }
+[data-suppl-tree-line="branch"] { --suppl-tree-child: 50%; }
+[data-suppl-tree-line="last"] { --suppl-guide-height: 50%; }
+[data-suppl-tree-thread] { --suppl-in: 100%; }
+[data-suppl-tree-thread="start"] { --suppl-in: 0%; }
+[data-suppl-tree-thread="start"], [data-suppl-tree-thread="bend"] { --suppl-out: 50%; }
+[data-suppl-tree-thread="end"], [data-suppl-tree-thread="bend"] {
+  --suppl-in: 50%;
+  --suppl-elbow: calc(var(--suppl-tree-indent) + 2px);
+}

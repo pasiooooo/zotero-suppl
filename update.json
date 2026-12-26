@@ -3,9 +3,9 @@
     "zotero-suppl@pasiooooo.github.io": {
       "updates": [
         {
-          "version": "0.3.2",
-          "update_link": "https://github.com/pasiooooo/zotero-suppl/releases/download/v0.3.2/zotero-suppl-0.3.2.xpi",
-          "update_hash": "sha256:bf021aec795f5b1ca6720f5713354926fb7b49152c79661595ae77f63631e868",
+          "version": "0.3.3",
+          "update_link": "https://github.com/pasiooooo/zotero-suppl/releases/download/v0.3.3/zotero-suppl-0.3.3.xpi",
+          "update_hash": "sha256:28f7c613ec9964bf1d0ab7fced5f8c6baf16fea09c697b4203cce7ed706de540",
           "applications": {
             "zotero": {
               "strict_min_version": "10.0.7",

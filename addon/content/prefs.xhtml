@@ -22,6 +22,13 @@
         <html:p id="suppl-language-feedback" class="suppl-feedback" role="alert"/>
       </html:div>
     </html:header>
+    <html:section aria-labelledby="suppl-collections-title">
+      <html:h2 id="suppl-collections-title"><html:span data-suppl-icon="manage"/><html:span data-suppl-l10n="分类树"/></html:h2>
+      <html:div class="suppl-option">
+        <checkbox data-suppl-pref="collectionGuides" data-suppl-l10n-label="显示分类树引导线" label="显示分类树引导线" aria-describedby="suppl-guides-help" native="true"/>
+        <html:p id="suppl-guides-help" data-suppl-l10n="在左侧分类树中按层级区分字形。悬停在子分类上可高亮它的上级路径。"/>
+      </html:div>
+    </html:section>
     <html:section aria-labelledby="suppl-reading-title">
       <html:h2 id="suppl-reading-title"><html:span data-suppl-icon="book"/><html:span data-suppl-l10n="PDF 阅读"/></html:h2>
       <html:div class="suppl-option">

@@ -29,9 +29,15 @@ npm run verify
 
 1. 运行 `npm run build` 和 `python scripts/prepare-host.py`。脚本拒绝重用 `.work/host/`，会在其中准备独立的 `profile/`、`data/`、正式 XPI 和带探针的测试插件。核对 `profile/user.js` 的资料库路径和关闭自动同步的设置。
 2. 使用 `zotero -no-remote -new-instance -profile "<profile 的绝对路径>"` 启动单独实例，按平台替换可执行文件名。确认实际进程、`.work/host/report.json` 的 `profile` 和 `dataDirectory` 都指向本次环境，状态为 `initial-native-passed`，且安装的 XPI 与 `dist/SHA256SUMS` 一致。任何一项不符就停止测试。
-3. 依次运行 `summary-sdt`、`windows`（仅 Zotero 11）、`interface`、`annotations`、`missing-source`、`classification`、`outline-race`、`outline`、`split-reading-mode`、`metadata` 和 `shutdown`。`windows` 检查多资料库标签页、单独阅读、跨窗口移动和混合关闭。`interface` 在独立窗口检查普通附件布局、悬停提示、双语切换、设置保存与校验，并把截图写入隔离测试目录。`metadata` 使用本地合成 PDF 构造历史版本，验证保存失败后的事务回滚、重试、原文件哈希和已有 URL。
+3. 依次运行 `summary-sdt`、`windows`（仅 Zotero 11）、`collection-tree`、`interface`、`annotations`、`missing-source`、`classification`、`outline-race`、`outline`、`split-reading-mode`、`metadata` 和 `shutdown`。`summary-sdt` 在 Zotero 11 中检查原生取文及四页搜索定位。`collection-tree` 复现分类树回滚后的节点乱序，检查指针静止时的路径、明暗主题下转角像素的连续性、箭头留白、点击展开与收起、筛选和关闭后的清理。`windows` 检查多资料库标签页、单独阅读、跨窗口移动和混合关闭。`interface` 在独立窗口检查普通附件布局、悬停提示、双语切换、设置保存与校验，并把截图写入隔离测试目录。`metadata` 使用本地合成 PDF 构造历史版本，验证保存失败后的事务回滚、重试、原文件哈希和已有 URL。
 4. 每次把 `test/host/<名称>-probe.js` 原样复制到 `.work/host/` 下的临时文件，再重命名替换 `probe.js`。测试插件只执行包内与该文件 SHA-256 匹配的探针。等 `probe-result.json` 生成，核对 `ok`、各步骤及错误字段，按探针名移走结果后再继续。首项返回的进程 ID 应与本次实例一致。
 5. 最后一项会请求退出。等本次进程结束，核对 `shutdown-menu-result.json`、连续阅读会话数、阅读位置和样本哈希。验收产物仅留在本机，切勿提交 `.work/`。
+
+### PDF 大纲引导线
+
+`outline` 会在 `Outline_main.pdf` 上记录原生箭头的点击结果、当前标题和阅读位置，并把 `pdf-outline*.png` 保存在隔离测试目录中。检查浅色、深色、反向布局和换行标题时，测试从原生箭头定位起点，沿上下左右相邻的设备像素追踪到末级标题，同时检查箭头留白和末项收线。系统强制配色时跳过依赖颜色的像素检查。
+
+复测不同缩放时，可在启动前向新建的隔离 `profile/user.js` 添加 `user_pref("layout.css.devPixelsPerPx", "1.25");`。在 `outline-result.json` 中核对实际的 `scale`、`checked` 和 `clicks`。每个比例都使用独立配置，避免改动日常阅读器或系统的缩放设置。
 
 ### 可选的原生 SDT 测试
 
@@ -51,7 +57,7 @@ python test/invariants.py
 ## 准备发行包
 
 1. 同步 `addon/manifest.json`、`package.json` 和 `package-lock.json` 的版本，在 `CHANGELOG.md` 添加对应的 `## [版本号]` 段落。保留现有插件 ID 和更新地址。
-2. 在 `scripts/build.py` 审核打包清单。XPI 包含 22 个插件文件和 `LICENSE`、`README.md`、`CHANGELOG.md`。新增资源须显式登记。打包使用固定顺序、时间、文件模式和无压缩 ZIP。`test/build.py` 的 B1 检查 ZIP 平台默认值差异，B2 检查额外文件会被拒绝。
+2. 在 `scripts/build.py` 审核打包清单。XPI 包含 24 个插件文件和 `LICENSE`、`README.md`、`CHANGELOG.md`。新增资源须显式登记。打包使用固定顺序、时间、文件模式和无压缩 ZIP。`test/build.py` 的 B1 检查 ZIP 平台默认值差异，B2 检查额外文件会被拒绝。
 3. 按顺序执行下列命令。核对 `update.json` 中的版本、下载地址、兼容范围和 `sha256`，检查 `dist/release-notes.md` 和 `dist/SHA256SUMS`。只提交源码和更新清单，勿提交 `dist/`。
 
 ```sh

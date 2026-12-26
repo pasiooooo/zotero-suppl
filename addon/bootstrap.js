@@ -19,7 +19,7 @@ async function startup({ id, version, rootURI }) {
     ["content", "zotero-suppl", rootURI + "content/"]
   ]);
   try {
-    for (const script of ["model", "l10n", "ui", "files", "pdf-sequence", "sdt-sequence", "reader", "app"]) {
+    for (const script of ["model", "l10n", "ui", "files", "pdf-sequence", "sdt-sequence", "reader", "collection-tree", "app"]) {
       const url = rootURI + "content/" + script + ".js";
       if (typeof Services.scriptloader.loadSubScriptWithOptions === "function") {
         Services.scriptloader.loadSubScriptWithOptions(url, { target: supplScope, allowUnsafeURL: true });

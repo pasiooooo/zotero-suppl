@@ -45,6 +45,12 @@ preferences = {"extensions.zotero.dataDir": str(DATA), "extensions.zotero.useDat
                "extensions.sideloadScopes": 15, "marionette.enabled": False,
                "extensions.startupScanScopes": 15, "extensions.logging.enabled": True,
                "extensions.update.enabled": False,
+               # Keep the isolated GUI refreshing when a second test window covers it.
+               "widget.windows.window_occlusion_tracking.enabled": False,
+               # A fresh profile must not install templates into the user's office apps.
+               "extensions.zoteroWinWordIntegration.skipInstallation": True,
+               "extensions.zoteroMacWordIntegration.skipInstallation": True,
+               "extensions.zoteroOpenOfficeIntegration.skipInstallation": True,
                "extensions.zotero.sync.autoSync": False,
                "extensions.zotero.autoRenameFiles": False,
                "extensions.zotero.zoteroattanger.autoMove": False,

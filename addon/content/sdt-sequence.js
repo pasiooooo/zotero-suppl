@@ -39,6 +39,7 @@
       const copy = JSON.parse(JSON.stringify(structure));
       function visit(node) {
         if (!node || typeof node !== "object" || Array.isArray(node)) fail("invalid content node");
+        if (node.target?.position?.pageIndex != null) node.target.position.pageIndex = shiftPage(node.target.position.pageIndex);
         if (node.anchor != null) {
           if (!node.anchor || typeof node.anchor !== "object" || Array.isArray(node.anchor)) fail("invalid anchor");
           if (node.anchor.pageRects != null) {

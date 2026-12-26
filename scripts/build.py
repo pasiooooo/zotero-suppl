@@ -11,7 +11,7 @@ ROOT = Path(__file__).resolve().parents[1]
 ADDON = ROOT / "addon"
 DOCS = ("LICENSE", "README.md", "CHANGELOG.md")
 FILES = {"bootstrap.js", "manifest.json"} | {"content/" + name for name in (
-    "app.js", "files.js", "icon.svg", "l10n.js", "library.js", "library.xhtml",
+    "app.js", "collection-tree.css", "collection-tree.js", "files.js", "icon.svg", "l10n.js", "library.js", "library.xhtml",
     "menu-export.svg", "menu-library.svg", "menu-manage.svg",
     "model.js", "outline.css", "outline.js", "pdf-sequence.js", "prefs.js",
     "prefs.xhtml", "reader.js", "role-icons.svg", "sdt-sequence.js",

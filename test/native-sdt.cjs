@@ -18,9 +18,16 @@ function nativeContext(globals, extra = () => "") {
     return code.slice(start, end);
   }
   const context = vm.createContext({ console, ...globals });
+  // Zotero 11 bundles the DOM view between the PDF decoder and mapper.
+  // Extract just the two module groups needed by this headless test.
+  const pdf = ";// ./structured-document-text/src/pdf/constants.js";
+  const end = ";// ./structured-document-text/src/dom/deltamap.js";
+  const split = ";// ./src/common/read-aloud/segment-split.ts";
+  const mapper = ";// ./structured-document-text/src/pdf/utils.js";
+  const modules = slice(pdf, end);
   vm.runInContext("const PDF_NOTE_DIMENSIONS = 22;\n"
     + slice(";// ./structured-document-text/src/range.js", ";// ./src/dom/common/lib/sdt-image.ts")
-    + slice(";// ./structured-document-text/src/pdf/constants.js", ";// ./structured-document-text/src/dom/deltamap.js")
+    + (modules.includes(split) ? slice(pdf, split) + slice(mapper, end) : modules)
     + "\nglobalThis.Mapper = PDFPositionMapper;\n" + extra(slice), context, { filename: reference });
   return context;
 }

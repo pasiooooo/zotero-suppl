@@ -139,6 +139,43 @@ test("continuous SDT deduplicates native and bridge loads, reuses the original m
   assert.equal(reader._setReadingMode, mode);
 });
 
+test("Zotero 11 PDF panes, native search and Reading Mode share one scoped document session", async () => {
+  const { reader, bridge, calls } = fixture();
+  const original = reader._sdtDocumentSession = {
+    async getDocument() { calls.native++; return { structure: main, mapper: new Mapper(main) }; },
+    async getReader() { throw new Error("Do not project only the main PDF"); },
+    reset() { calls.resets = (calls.resets || 0) + 1; }
+  };
+  reader._loadSDT = () => reader._sdtDocumentSession.getDocument();
+  reader.reload = () => reader._sdtDocumentSession.reset();
+  const hook = Sequence.installReader(reader, bridge);
+  const session = reader._sdtDocumentSession;
+  const projection = session.getReader(), reading = reader._loadSDT();
+  assert.equal(session.getLoadedDocument(), null);
+  await flush();
+  assert.equal(calls.native, 1);
+  assert.equal(calls.bridge.length, 1);
+  const structure = { ...merged, schemaVersion: "1.2.0", metadata: { processor: { type: "pdf" } } };
+  calls.bridge[0](structure);
+  const pack = await projection;
+  assert.equal(pack.header.schemaVersion, structure.schemaVersion);
+  assert.equal(await pack.getCatalog(), structure.catalog);
+  assert.equal(await pack.getMetadata(), structure.metadata);
+  assert.equal(pack.getTopLevelBlockCount(), 2);
+  assert.deepEqual(pack.index.chunkBlockStarts, [0, 2]);
+  assert.deepEqual(await pack.getBlocks(1, 1), [structure.content[1]]);
+  assert.deepEqual(await pack.getBlocks(0, -2), []);
+  assert.deepEqual(await pack.getBlocks(-1, 9), structure.content);
+  assert.equal(await pack.materialize(), (await reading).structure);
+  assert.equal(session.getLoadedDocument(), await session.getDocument());
+  await reader.reload();
+  assert.equal(calls.resets, 1);
+  assert.equal(session.getLoadedDocument(), null);
+  hook.restore();
+  assert.equal(reader._sdtDocumentSession, original);
+  await assert.rejects(session.getReader(), /restored/);
+});
+
 test("continuous Reading Mode preserves rapid transition order and waits for native render initialization", async () => {
   const { reader, bridge } = fixture();
   const initialized = gate(), transitions = [];
@@ -429,8 +466,13 @@ test("actual native SDT methods run through the isolated context with real pack 
   const parser = require(parserPath), bytes = fs.readFileSync(packPath);
   const context = nativeContext({
     reader_openStructuredDocumentTextPack: parser.openStructuredDocumentTextPack,
-    pako_default: () => ({ inflateRaw: inflateRawSync }), version_SDT_PACK_VERSION: 1, version_SDT_SCHEMA_VERSION: "1.1.0"
-  }, slice => "const create_position_mapper_createPositionMapper = structure => new PDFPositionMapper(structure);\n"
+    openStructuredDocumentTextPack: parser.openStructuredDocumentTextPack,
+    SDT_PACK_VERSION: parser.SDT_PACK_VERSION, SDT_SCHEMA_VERSION: parser.SDT_SCHEMA_VERSION,
+    pako_default: () => ({ inflateRaw: inflateRawSync }),
+    version_SDT_PACK_VERSION: parser.SDT_PACK_VERSION, version_SDT_SCHEMA_VERSION: parser.SDT_SCHEMA_VERSION,
+    defines_SDT_ANNOTATION_TYPES: ["highlight", "underline", "note"]
+  }, slice => "const createPositionMapper = structure => new PDFPositionMapper(structure);\n"
+    + "const create_position_mapper_createPositionMapper = createPositionMapper;\n"
     + "class NativeReader {\n"
     + slice("  async getSDTReader() {", "  async _requestReadAloudSegments() {")
     + slice("  _setReadingMode(primary, enabled) {", "  _getSourceAnnotationMeta(position) {")
