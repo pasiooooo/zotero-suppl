@@ -1,8 +1,9 @@
 {
   "manifest_version": 2,
   "name": "Zotero Suppl",
-  "version": "0.3.3",
-  "description": "Classify, rename and export Zotero attachments, and read papers and supplementary PDFs in one continuous view.",
+  "version": "0.3.4",
+  "default_locale": "en",
+  "description": "__MSG_pluginDescription__",
   "author": "Pasio",
   "homepage_url": "https://github.com/pasiooooo/zotero-suppl",
   "icons": { "48": "content/icon.svg", "96": "content/icon.svg" },

@@ -2,6 +2,16 @@
 
 [English](#english) · [简体中文](#简体中文)
 
+## [0.3.4] · 2026-12-26
+
+### English
+
+- The description in **Tools → Plugins** now follows the interface language you choose in **Settings → Zotero Suppl**. Switch between English, Simplified Chinese and **Follow Zotero** to update the description immediately, even while the plugin manager is open.
+
+### 简体中文
+
+- 「工具 → 插件」中的简介现已跟随「设置 → Zotero Suppl」里的界面语言。选择简体中文、英文或「跟随 Zotero」后，已打开的插件管理器也会立即更新简介。
+
 ## [0.3.3] · 2026-12-26
 
 ### English

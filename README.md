@@ -30,7 +30,7 @@ With nothing selected, the toolbar button opens the current collection or librar
 
 ### Reading and settings
 
-In **Settings → Zotero Suppl**, choose the interface language and adjust these defaults.
+In **Settings → Zotero Suppl**, choose **Follow Zotero**, **English** or **简体中文**. While Suppl is enabled, the description in **Tools → Plugins** follows this setting. You can also adjust these defaults.
 
 | Setting | Default | What it does |
 | --- | --- | --- |
@@ -90,7 +90,7 @@ Suppl uses [Zotero][zotero], [Zotero Reader][reader] and the bundled PDF.js. [Zo
 
 ### 阅读与设置
 
-在「设置 → Zotero Suppl」中可切换界面语言，也可以调整以下默认选项。
+在「设置 → Zotero Suppl」中可选择「跟随 Zotero」「English」或「简体中文」。插件启用期间，「工具 → 插件」中的简介与此设置同步。你还可以调整以下默认选项。
 
 | 选项 | 默认值 | 作用 |
 | --- | --- | --- |

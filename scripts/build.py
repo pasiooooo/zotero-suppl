@@ -10,7 +10,10 @@ import zipfile
 ROOT = Path(__file__).resolve().parents[1]
 ADDON = ROOT / "addon"
 DOCS = ("LICENSE", "README.md", "CHANGELOG.md")
-FILES = {"bootstrap.js", "manifest.json"} | {"content/" + name for name in (
+FILES = {
+    "bootstrap.js", "manifest.json",
+    "_locales/en/messages.json", "_locales/zh_CN/messages.json",
+} | {"content/" + name for name in (
     "app.js", "collection-tree.css", "collection-tree.js", "files.js", "icon.svg", "l10n.js", "library.js", "library.xhtml",
     "menu-export.svg", "menu-library.svg", "menu-manage.svg",
     "model.js", "outline.css", "outline.js", "pdf-sequence.js", "prefs.js",

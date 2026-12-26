@@ -33,6 +33,10 @@ npm run verify
 4. 每次把 `test/host/<名称>-probe.js` 原样复制到 `.work/host/` 下的临时文件，再重命名替换 `probe.js`。测试插件只执行包内与该文件 SHA-256 匹配的探针。等 `probe-result.json` 生成，核对 `ok`、各步骤及错误字段，按探针名移走结果后再继续。首项返回的进程 ID 应与本次实例一致。
 5. 最后一项会请求退出。等本次进程结束，核对 `shutdown-menu-result.json`、连续阅读会话数、阅读位置和样本哈希。验收产物仅留在本机，切勿提交 `.work/`。
 
+### 插件管理器简介
+
+在独立配置的 `profile/user.js` 中加入 `user_pref("intl.locale.requested", "zh-CN");`，然后启动 Zotero。在第 2 步通过后，按第 4 步的方法运行 `description`，最后运行 `shutdown`。探针通过「工具 → 插件」核对手动选择、即时切换、恢复「跟随 Zotero」及重新打开后的简介，再恢复原设置。用 `en-US` 重复测试，确认手动选择中文时优先使用中文。
+
 ### PDF 大纲引导线
 
 `outline` 会在 `Outline_main.pdf` 上记录原生箭头的点击结果、当前标题和阅读位置，并把 `pdf-outline*.png` 保存在隔离测试目录中。检查浅色、深色、反向布局和换行标题时，测试从原生箭头定位起点，沿上下左右相邻的设备像素追踪到末级标题，同时检查箭头留白和末项收线。系统强制配色时跳过依赖颜色的像素检查。
@@ -57,7 +61,7 @@ python test/invariants.py
 ## 准备发行包
 
 1. 同步 `addon/manifest.json`、`package.json` 和 `package-lock.json` 的版本，在 `CHANGELOG.md` 添加对应的 `## [版本号]` 段落。保留现有插件 ID 和更新地址。
-2. 在 `scripts/build.py` 审核打包清单。XPI 包含 24 个插件文件和 `LICENSE`、`README.md`、`CHANGELOG.md`。新增资源须显式登记。打包使用固定顺序、时间、文件模式和无压缩 ZIP。`test/build.py` 的 B1 检查 ZIP 平台默认值差异，B2 检查额外文件会被拒绝。
+2. 在 `scripts/build.py` 审核打包清单。XPI 包含 26 个插件文件（含两份插件简介翻译）和 `LICENSE`、`README.md`、`CHANGELOG.md`。新增资源须显式登记。打包使用固定顺序、时间、文件模式和无压缩 ZIP。`test/build.py` 的 B1 检查 ZIP 平台默认值差异，B2 检查额外文件会被拒绝，B3 检查包内插件简介的消息键和中英文译文。
 3. 按顺序执行下列命令。核对 `update.json` 中的版本、下载地址、兼容范围和 `sha256`，检查 `dist/release-notes.md` 和 `dist/SHA256SUMS`。只提交源码和更新清单，勿提交 `dist/`。
 
 ```sh

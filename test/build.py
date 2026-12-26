@@ -1,5 +1,7 @@
 """Check reproducible builds and the boundary between development files and the XPI."""
+import json
 from pathlib import Path
+import re
 import runpy
 import shutil
 import tempfile
@@ -44,4 +46,18 @@ with tempfile.TemporaryDirectory() as directory:
         expected.update({'LICENSE', 'README.md', 'CHANGELOG.md'})
         assert sorted(package.namelist()) == sorted(expected)
         assert all(item.compress_type == zipfile.ZIP_STORED for item in package.infolist())
-    print('B2: rejected unlisted input without changing the previous package')
+        print('B2: rejected unlisted input without changing the previous package')
+
+        manifest = json.loads(package.read('manifest.json'))
+        assert manifest['default_locale'] == 'en'
+        token = re.fullmatch(r'__MSG_(\w+)__', manifest['description'])
+        assert token, 'The plugin manager description must use a message key'
+        descriptions = {}
+        for locale in ('en', 'zh_CN'):
+            messages = json.loads(package.read(f'_locales/{locale}/messages.json').decode('utf-8'))
+            text = messages[token[1]]['message']
+            assert text.strip() and '__MSG_' not in text, locale
+            descriptions[locale] = text
+        assert 'export' in descriptions['en'].lower()
+        assert '导出' in descriptions['zh_CN']
+    print('B3: packaged plugin descriptions resolve in both Suppl languages')

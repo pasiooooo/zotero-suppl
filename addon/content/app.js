@@ -35,7 +35,11 @@
       await IOUtils.makeDirectory(this.dataDir, { ignoreExisting: true });
       this.files = new globalThis.SupplFiles(this);
       this.reader = new globalThis.SupplReader(this);
-      await this.refreshCompatibility();
+      const addon = await this.refreshCompatibility();
+      if (addon) {
+        try { this.bindPluginDescription(addon); }
+        catch (error) { Zotero.logError(error); }
+      }
       const ids = await Zotero.DB.columnQueryAsync(
         "SELECT DISTINCT itemID FROM itemTags JOIN tags USING (tagID) WHERE tags.name LIKE ? OR tags.name LIKE ?",
         ["suppl/v1:%", "zotero-suppl:v1:%"]
@@ -1093,6 +1097,35 @@
       const { AddonManager } = ChromeUtils.importESModule("resource://gre/modules/AddonManager.sys.mjs");
       const addons = await AddonManager.getAddonsByTypes(["extension"]);
       this.attanger = addons.find(addon => /attanger/i.test(addon.name));
+      return addons.find(addon => addon.id === this.id);
+    }
+
+    bindPluginDescription(addon) {
+      // Gecko caches the host locale. Shadow only Suppl's inherited description while enabled.
+      if (addon.id !== this.id || Object.hasOwn(addon, "description") || !Object.isExtensible(addon)) return;
+      const read = dir => JSON.parse(Zotero.File.getContentsFromURL(
+        this.rootURI + "_locales/" + dir + "/messages.json")).pluginDescription.message;
+      const descriptions = { "zh-CN": read("zh_CN"), "en-US": read("en") };
+      const description = () => descriptions[this.locale];
+      const selector = `addon-card[addon-id="${this.id}"] .addon-description`;
+      const refresh = () => {
+        // Existing cards copy the description into a text node when they render.
+        for (const viewer of Services.wm.getEnumerator("zotero:basicViewer")) {
+          if (viewer.closed || viewer.viewerOriginalURI !== "chrome://mozapps/content/extensions/aboutaddons.html") continue;
+          const doc = viewer.document?.querySelector("browser")?.contentDocument;
+          if (doc?.documentURI !== viewer.viewerOriginalURI) continue;
+          for (const node of doc.querySelectorAll(selector)) node.textContent = addon.description;
+        }
+      };
+      Object.defineProperty(addon, "description", { configurable: true, get: description });
+      this.restores.push(() => {
+        if (Object.getOwnPropertyDescriptor(addon, "description")?.get !== description) return;
+        delete addon.description;
+        refresh();
+      });
+      const observer = Zotero.Prefs.registerObserver("extensions.zotero-suppl.language", refresh, true);
+      this.restores.push(() => Zotero.Prefs.unregisterObserver(observer));
+      refresh();
     }
 
     report(message) {

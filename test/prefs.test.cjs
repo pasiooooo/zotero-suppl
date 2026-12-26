@@ -471,6 +471,49 @@ test("compatibility refresh only finds the retained attachment mover and never d
   assert.equal(app.zotassets, undefined);
 });
 
+test("the native plugin card follows Suppl's stored language, live changes and cleanup", async () => {
+  const { app, scope, Zotero } = appFixture();
+  app.id = "suppl@example.test";
+  app.rootURI = path.join(content, "..") + path.sep;
+  const addon = Object.create({ get description() { return "host default"; } });
+  addon.id = app.id;
+  const card = {}, uri = "chrome://mozapps/content/extensions/aboutaddons.html";
+  const doc = { documentURI: uri, querySelectorAll(selector) {
+    assert.equal(selector, `addon-card[addon-id="${app.id}"] .addon-description`);
+    return [card];
+  } };
+  const manager = { viewerOriginalURI: uri, document: { querySelector: () => ({ contentDocument: doc }) } };
+  const other = { viewerOriginalURI: "about:blank", get document() { assert.fail("Unrelated viewer"); } };
+  scope.Services = { wm: { getEnumerator: () => [other, manager] } };
+  Zotero.File = { getContentsFromURL: file => fs.readFileSync(file, "utf8") };
+  let preference = "en-US", observer;
+  Zotero.Prefs = {
+    get: () => preference,
+    set(_key, value) { preference = value; observer?.(); },
+    registerObserver(key, callback, global) {
+      assert.equal(key, "extensions.zotero-suppl.language");
+      assert.equal(global, true);
+      observer = callback;
+      return callback;
+    },
+    unregisterObserver(callback) { assert.equal(callback, observer); observer = null; }
+  };
+  app.bindPluginDescription(addon);
+  assert.match(card.textContent, /Classify/);
+  assert.equal(card.textContent, addon.description);
+  app.setLanguage("auto");
+  assert.match(card.textContent, /分类/);
+  Zotero.locale = "en-US";
+  app.setLanguage("zh-CN");
+  assert.match(addon.description, /分类/);
+  app.setLanguage("auto");
+  assert.match(card.textContent, /Classify/);
+  await app.shutdown();
+  assert.equal(observer, null);
+  assert.equal(Object.hasOwn(addon, "description"), false);
+  assert.equal(card.textContent, "host default");
+});
+
 test("startup does not migrate or rename regex-excluded legacy attachments", async () => {
   const { app, Zotero } = appFixture();
   const record = { materialId: "11111111-1111-4111-8111-000000000001",

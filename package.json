@@ -1,6 +1,6 @@
 {
   "name": "zotero-suppl",
-  "version": "0.3.3",
+  "version": "0.3.4",
   "private": true,
   "description": "Multiple attachment management for Zotero 10 and 11",
   "license": "AGPL-3.0-or-later",
