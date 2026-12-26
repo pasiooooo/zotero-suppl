@@ -58,9 +58,14 @@ globalThis.HOST_RESULT = (async () => {
     const label = i => win.getComputedStyle(row(i).querySelector(".cell-text"));
     assert(label(r).fontWeight === "700" && label(b).fontWeight === "400" && label(l).fontStyle === "italic",
       "Collection font levels did not apply");
-    const box = row(l).getBoundingClientRect(), clientX = box.left + box.width / 2, clientY = box.top + box.height / 2;
-    const hover = () => row(l).dispatchEvent(new win.MouseEvent("mouseover", { bubbles: true, clientX, clientY }));
-    hover();
+    const hover = (type = "mouseover", dx = 0) => {
+      // The new-profile notice can move the whole pane between snapshots.
+      const box = row(l).getBoundingClientRect();
+      const clientX = box.left + box.width / 2 + dx, clientY = box.top + box.height / 2;
+      row(l).dispatchEvent(new win.MouseEvent(type, { bubbles: true, clientX, clientY }));
+      return { clientX, clientY };
+    };
+    const { clientX, clientY } = hover();
     await settle();
     assert(thread(l) === "end", "Mouseover did not highlight deep target: " + JSON.stringify({
       clientX, clientY, expected: row(l).id, actual: win.document.elementFromPoint(clientX, clientY)?.closest(".row")?.id,
@@ -159,6 +164,68 @@ globalThis.HOST_RESULT = (async () => {
     await wait(() => thread(l + 12) === "end" && thread(l + 11) === "2", "Offscreen ancestors lost the path", 4000);
     await jump(0);
     await wait(() => thread(l) === "end" && !thread(s), "Scrolling back left a stale highlight", 4000);
+    await tree.selectWait(l);
+    table.focus();
+    const sendKey = (key, repeat = false) => table.dispatchEvent(
+      new win.KeyboardEvent("keydown", { key, code: key, bubbles: true, cancelable: true, repeat }));
+    const press = async (key, expected) => {
+      assert(win.document.activeElement === table, "Native library tree lost focus before " + key + " to "
+        + win.document.activeElement?.outerHTML.slice(0, 165) + ", target thread " + thread(tree.selection.focused));
+      sendKey(key);
+      await wait(() => tree.selection.focused === expected && thread(expected) === "end",
+        "Keyboard did not follow the native collection focus on " + key, 4000);
+      await settle();
+      assert(thread(r) === "start" && thread(b) === "bend" && thread(l - 1) === "2"
+        && thread(l) === (expected === l ? "end" : "2") && thread(s) === (expected === s ? "end" : null),
+        "Wrong branch after " + key);
+    };
+    await press("ArrowDown", s);
+    hover(); await settle();
+    assert(thread(s) === "end", "Stationary pointer took over during keyboard navigation");
+    await snapshot("collection-tree-keyboard");
+    await press("ArrowUp", l);
+    await press("ArrowDown", s);
+    const { clientX: moveX, clientY: moveY } = hover("mousemove", 2);
+    await settle();
+    assert(thread(l) === "end" && !thread(s) && tree.selection.focused === s,
+      "Pointer did not resume independently of focus " + JSON.stringify({ focused: tree.selection.focused, s, l,
+        hit: win.document.elementFromPoint(moveX, moveY)?.closest(".row")?.id,
+        end: container.querySelector('[data-suppl-tree-thread="end"]')?.id }));
+    await press("ArrowUp", l);
+    const distance = Math.ceil(list.getWindowHeight() / list.itemHeight) + 6;
+    // VirtualizedTable coalesces repeated events to one selection per frame.
+    const repeat = async (key, delta) => {
+      for (let i = 0; i < distance; i++) {
+        const expected = tree.selection.focused + delta;
+        sendKey(key, true);
+        await new Promise(resolve => win.requestAnimationFrame(resolve));
+        assert(tree.selection.focused === expected && thread(expected) === "end",
+          "Thread lag on " + key + " expected " + expected + " focus " + tree.selection.focused
+          + " end " + container.querySelector('[data-suppl-tree-thread="end"]')?.id);
+      }
+    };
+    await repeat("ArrowDown", 1);
+    await wait(() => tree.selection.focused === l + distance && thread(l + distance) === "end",
+      "Key repeats lost the path when scrolling beyond the virtual window", 4000);
+    await settle();
+    assert(!row(b) && thread(l + distance - 1) === "2" && thread(l + distance) === "end",
+      "Offscreen branch did not carry the keyboard path to the new row");
+    await repeat("ArrowUp", -1);
+    await wait(() => tree.selection.focused === l && thread(l) === "end", "Reverse keyboard scroll lost focus", 4000);
+    await jump(0);
+    assert(thread(r) === "start" && thread(b) === "bend" && thread(l) === "end" && !thread(s),
+      "Recycled rows retained an old keyboard path");
+    container.dispatchEvent(new win.MouseEvent("mouseleave"));
+    await settle();
+    assert(thread(l) === "end", "A pointer exit cleared the keyboard path");
+    const items = (other ? view.getElement("zotero-items-tree") : win.document.getElementById("zotero-items-tree"))
+      .querySelector(".virtualized-table");
+    items.focus(); await settle();
+    assert(win.document.activeElement === items && !container.querySelector("[data-suppl-tree-thread]"),
+      "Moving focus to items left a keyboard path, active " + win.document.activeElement?.id
+        + ", end " + container.querySelector('[data-suppl-tree-thread="end"]')?.id);
+    result.keyboard = { down: true, up: true, repeats: 2 * distance, parkedPointer: true, resumed: true, blur: true };
+    hover(); await settle();
     container.dispatchEvent(new win.MouseEvent("mouseleave"));
     await settle();
     assert(!container.querySelector("[data-suppl-tree-thread]"), "Mouseleave left a highlighted row");

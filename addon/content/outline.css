@@ -13,13 +13,11 @@
 }
 .outline-view ul li > .item.active > .title {
   background: var(--suppl-outline-current);
-  font-weight: 650;
   outline: 2px solid var(--accent-blue50, Highlight);
   outline-offset: -1px;
 }
 .outline-view li:has(> .children .item.active) > .item:not(.active) > .title {
   background: color-mix(in srgb, var(--accent-blue50, Highlight) 5%, transparent);
-  font-weight: 600;
 }
 /* The native chevron starts 3px inside the row. A 2px line at -1px
    leaves it 2px clear, without moving or rotating its click target. */
@@ -44,7 +42,7 @@
   inline-size: calc(var(--suppl-outline-indent) + var(--suppl-outline-stroke, 1px));
   border-block-end: var(--suppl-outline-line);
 }
-.outline-view .children > ul > li:not(:last-child, :hover) > .item::before {
+.outline-view .children > ul > li:not(:last-child) > .item::before {
   border-inline-start: none;
 }
 .outline-view .children > ul > li > .item:not(:has(> .toggle > svg))::before {
@@ -56,13 +54,17 @@
   inset-inline-start: var(--suppl-outline-joint);
   inset-block-start: 50%;
 }
-/* On the way to the hovered row, cross preceding siblings vertically
+/* The last input owns one path. Cross preceding siblings vertically
    without highlighting their elbows or trailing siblings. */
-.outline-view .children > ul > li:hover > .item::before,
-.outline-view .item:has(+ .children > ul > li:hover)::after,
-.outline-view .children > ul:hover > li:not(:hover, :hover ~ li)::before {
+.outline-view:not([data-suppl-outline-keyboard]) .children > ul > li:hover > .item::before,
+.outline-view:not([data-suppl-outline-keyboard]) .item:has(+ .children > ul > li:hover)::after,
+.outline-view:not([data-suppl-outline-keyboard]) .children > ul:hover > li:not(:hover, :hover ~ li)::before,
+.outline-view[data-suppl-outline-keyboard] .children > ul > li:has(.item.active) > .item::before,
+.outline-view[data-suppl-outline-keyboard] .item:has(+ .children .item.active)::after,
+.outline-view[data-suppl-outline-keyboard] .children > ul > li:has(~ li .item.active)::before {
   --suppl-outline-stroke: 2px;
   --suppl-outline-line: var(--suppl-outline-stroke) solid var(--suppl-outline-thread);
+  border-inline-start: var(--suppl-outline-line);
 }
 .outline-view:focus-visible .item.active > .title { outline-width: 3px; }
 .sidebar-toolbar .end:has(> .suppl-outline-toggle) { display: flex; align-items: center; }

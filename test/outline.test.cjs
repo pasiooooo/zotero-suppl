@@ -396,10 +396,17 @@ test("mouse and keyboard picks survive intermediate stats, retarget immediately 
       };
     }
   }
+  const attributes = new Map();
+  const outline = Object.assign(new EventTarget(), {
+    isConnected: true,
+    setAttribute: (name, value) => attributes.set(name, value),
+    removeAttribute: name => attributes.delete(name)
+  });
+  const keyboardPath = () => attributes.has("data-suppl-outline-keyboard");
   const restore = scope.SupplOutline.install(reader);
   const path = () => reader._state.primaryViewStats.outlinePath;
   const pick = (index, key) => {
-    const target = { closest: selector => selector === (key ? "#outlineView" : "#outlineView .title") };
+    const target = { closest: selector => selector === (key ? "#outlineView" : "#outlineView .title") ? outline : null };
     const event = { type: key ? "keydown" : "pointerdown", key, target, eventPhase: 1 };
     handlers.get(event.type)(event);
     clearActive(tree); tree[index].active = true;
@@ -407,17 +414,22 @@ test("mouse and keyboard picks survive intermediate stats, retarget immediately 
     event.eventPhase = 0;
   };
   pick(2);
+  assert.equal(keyboardPath(), false);
   const selected = path();
   assert.equal(selected[0], 2);
   for (const top of [610, 530, 395, 305, 185]) {
     move(0, top); assert.strictEqual(path(), selected); assert.equal(tree[2].active, true);
   }
   pick(1, "ArrowUp");
+  assert.equal(keyboardPath(), true);
+  outline.dispatchEvent(new Event("pointerover"));
+  assert.equal(keyboardPath(), true, "scrolling past a parked pointer must not take over");
   move(0, 150); assert.equal(path()[0], 1, "the new pick must supersede the old destination");
   container.scrollTop = 325; container.dispatchEvent(new Event("scrollend"));
   move(0, 401); assert.equal(path()[0], 1);
   container.scrollTop += 400; move(0, 119); assert.equal(path()[0], 2);
   pick(0); move(0, 199); assert.equal(path()[0], 0);
+  assert.equal(keyboardPath(), false);
   view._iframeWindow.dispatchEvent(new Event("wheel"));
   move(0, 302); assert.equal(path()[0], 1);
   const steady = path();
@@ -425,10 +437,24 @@ test("mouse and keyboard picks survive intermediate stats, retarget immediately 
   pick(1);
   handlers.get("pointerdown")({ type: "pointerdown", target: { closest: () => null } });
   move(0, 100); assert.equal(path()[0], 2, "a toolbar page jump should also cancel a no-op selection");
-  pick(0);
+  pick(0, "ArrowUp");
+  outline.dispatchEvent(new Event("pointermove"));
+  assert.equal(keyboardPath(), false);
+  pick(1, "ArrowDown");
+  assert.equal(keyboardPath(), true);
+  outline.dispatchEvent(new Event("focusout"));
+  assert.equal(keyboardPath(), false);
+  reader._updateState({ outlineQuery: "last" });
+  nativeSearch(tree, "last"); reader._updateState({ outline: [...tree] });
+  move(0, 90);
+  reader._updateState({ outlineQuery: "" });
+  nativeSearch(tree, ""); reader._updateState({ outline: [...tree] });
+  assert.equal(path()[0], 2, "clearing a search must not revive the previous keyboard destination");
+  pick(0, "ArrowUp");
   reader._updateState({ outline: [heading("Other", 0, 500), heading("New", 0, 360)] });
   assert.equal(path()[0], 1, "a replaced document must not inherit an in-flight pick");
   restore();
+  assert.equal(keyboardPath(), false);
   assert.equal(listeners.size, 0);
 });
 
@@ -652,6 +678,7 @@ test("a native-only valid path is retained and can change on the same page witho
 test("outline styling uses native nodes, logical guide lines and reduced-motion and forced-colors rules", () => {
   const css = fs.readFileSync(require.resolve("../addon/content/outline.css"), "utf8");
   assert.match(css, /\.outline-view[^]*\.item\.active[^]*\.title/);
+  assert.doesNotMatch(css, /font-weight\s*:/, "Changing the active path must not reflow titles");
   assert.match(css, /:has\(> \.children \.item\.active\)/);
   assert.match(css, /border-inline-start/); assert.match(css, /inset-inline-start/);
   assert.match(css, /prefers-reduced-motion/); assert.match(css, /forced-colors/);

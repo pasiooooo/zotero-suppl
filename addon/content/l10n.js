@@ -8,7 +8,7 @@
     "跟随 Zotero": "Follow Zotero",
     "分类树": "Collections pane",
     "显示分类树引导线": "Show collection tree guides",
-    "在左侧分类树中按层级区分字形。悬停在子分类上可高亮它的上级路径。": "Use different text styles for each level. Hover over a subcollection to highlight its path to the top-level collection.",
+    "在左侧分类树中按层级区分字形。鼠标悬停或使用上下键选择子分类时，高亮上级路径。": "Use different text styles for each level. Hover over a subcollection or use the Up and Down arrow keys to highlight its path.",
     "PDF 阅读": "PDF reading",
     "自动识别": "Automatic identification",
     "管理面板": "Attachment management",

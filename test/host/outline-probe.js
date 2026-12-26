@@ -100,24 +100,101 @@ globalThis.HOST_RESULT = (async () => {
     const target = PathUtils.join(test.config.artifacts, name + ".png");
     await IOUtils.write(target, Uint8Array.from(outer.atob(canvas.toDataURL("image/png").split(",")[1]), char => char.charCodeAt(0))); return target;
   }
+  function lockHover(tree) {
+    // DOM mouseover alone does not activate CSS :hover. Include the same
+    // ancestor chain Gecko would hover, and release all locks on failure.
+    const locks = [];
+    return target => {
+      while (locks.length) win.InspectorUtils.removePseudoClassLock(locks.pop(), ":hover");
+      for (let node = target; node && node !== tree; node = node.parentElement) {
+        win.InspectorUtils.addPseudoClassLock(node, ":hover");
+        locks.push(node);
+      }
+    };
+  }
+  async function checkKeyboard(host) {
+    const outer = host._iframeWindow.wrappedJSObject, tree = outer.document.getElementById("outlineView");
+    const width = tree.style.width, hover = lockHover(tree), names = [];
+    const row = name => tree.querySelector('li[aria-label="' + name + '"] > .item');
+    const css = (node, pseudo) => outer.getComputedStyle(node, pseudo);
+    const move = (target, delta = 0) => {
+      if (typeof win.synthesizeMouseEvent !== "function") {
+        hover(target);
+        target.dispatchEvent(new outer.PointerEvent("pointermove", Components.utils.cloneInto({ bubbles: true, movementX: 2 }, outer)));
+        return;
+      }
+      const box = target.querySelector(".title").getBoundingClientRect();
+      win.synthesizeMouseEvent("mousemove", box.x + box.width / 2 + delta + outer.mozInnerScreenX - win.mozInnerScreenX,
+        box.y + box.height / 2 + outer.mozInnerScreenY - win.mozInnerScreenY, {
+          identifier: win.windowUtils.DEFAULT_MOUSE_POINTER_ID, button: 0, clickCount: 0,
+          modifiers: 0, inputSource: win.MouseEvent.MOZ_SOURCE_MOUSE
+        }, { isDOMEventSynthesized: true });
+    };
+    const layout = () => [...tree.querySelectorAll(".title")].map(title => {
+      const box = title.getBoundingClientRect();
+      return [css(title).fontWeight, box.width, box.height, box.top - tree.getBoundingClientRect().top];
+    });
+    const checkPath = target => {
+      for (const item of tree.querySelectorAll(".item")) {
+        const li = item.parentElement, onPath = li.contains(target);
+        const elbow = parseFloat(css(item, "::before").borderBlockEndWidth) > 1;
+        const out = parseFloat(css(item, "::after").borderInlineStartWidth) > 1;
+        const rail = parseFloat(css(li, "::before").borderInlineStartWidth) > 1;
+        const nested = !!li.closest(".children");
+        const precedes = !!(li.compareDocumentPosition(target) & outer.Node.DOCUMENT_POSITION_FOLLOWING);
+        test.assert(elbow === (nested && onPath) && out === (onPath && item !== target)
+          && rail === (nested && !onPath && li.parentElement.contains(target) && precedes),
+          "Wrong path to " + target.textContent + " at " + item.textContent + " " + JSON.stringify({
+            elbow, out, rail, keyboard: tree.hasAttribute("data-suppl-outline-keyboard"), hovered: li.matches(":hover")
+          }));
+      }
+    };
+    try {
+      tree.style.width = "139px";
+      tree.focus();
+      const original = layout(), parked = row("Analysis workflow");
+      move(parked);
+      checkPath(parked);
+      const press = async (key, title) => {
+        const init = Components.utils.cloneInto({ key, code: key, bubbles: true, cancelable: true }, outer);
+        tree.dispatchEvent(new outer.KeyboardEvent("keydown", init));
+        await test.wait(() => activeTitle(host) === title, "Keyboard failed to select " + title, 4000);
+        test.assert(JSON.stringify(layout()) === JSON.stringify(original), "Selection reflowed the outline at " + title);
+        checkPath(row(title));
+        names.push(title);
+      };
+      await press("ArrowUp", "Main introduction");
+      await press("ArrowDown", "Main motivation");
+      await Zotero.Promise.delay(350);
+      checkPath(row("Main motivation"));
+      const image = await screenshot(host, "pdf-outline-keyboard");
+      move(parked, 3);
+      checkPath(parked);
+      test.assert(activeTitle(host) === "Main motivation", "Pointer movement changed the selected heading");
+      await press("ArrowDown", "Main methods");
+      await press("ArrowDown", "Study region");
+      await press("ArrowDown", "Sampling details");
+      move(row("Main motivation"));
+      await press("ArrowDown", "Analysis workflow");
+      await Zotero.Promise.delay(450);
+      checkPath(row("Analysis workflow"));
+      tree.blur();
+      checkPath(row("Main motivation"));
+      return { names, layout: original, pointerResumed: true, image };
+    } finally {
+      hover(null);
+      tree.style.width = width;
+    }
+  }
   async function checkGuides(host) {
     const w = Components.utils.waiveXrays(win), reader = host._internalReader, outer = host._iframeWindow.wrappedJSObject;
     const doc = outer.document, tree = doc.querySelector(".outline-view"), scale = w.devicePixelRatio;
     const dir = tree.getAttribute("dir"), width = tree.style.width, scheme = reader._state.colorScheme;
     const row = name => tree.querySelector('li[aria-label="' + name + '"] > .item');
     const root = row("Main overview"), branch = row("Main introduction"), leaf = row("Main motivation");
-    const checked = [], locks = [], clicks = [];
+    const checked = [], hover = lockHover(tree), clicks = [];
     const before = { ...point(reader._primaryView) };
     const dx = outer.mozInnerScreenX - w.mozInnerScreenX, dy = outer.mozInnerScreenY - w.mozInnerScreenY;
-    // DOM mouseover alone does not activate CSS :hover. Include the same
-    // ancestor chain Gecko would hover, and release all locks on failure.
-    function hover(target) {
-      while (locks.length) win.InspectorUtils.removePseudoClassLock(locks.pop(), ":hover");
-      for (let node = target; node && node !== tree; node = node.parentElement) {
-        win.InspectorUtils.addPseudoClassLock(node, ":hover");
-        locks.push(node);
-      }
-    }
     async function capture(name, active = null) {
       await Zotero.Promise.delay(120);
       const rect = tree.getBoundingClientRect();
@@ -250,7 +327,9 @@ globalThis.HOST_RESULT = (async () => {
         guides: guides.map(node => ({ border: outer.getComputedStyle(node, "::after").borderInlineStartWidth, title: node.textContent.trim() })),
         styles: [...outer.document.querySelectorAll("[data-suppl-outline-style]")].map(node => ({ href: node.href, sheet: !!node.sheet })) };
       await persist();
-      test.assert(guides.length >= 2 && Number(outer.getComputedStyle(title).fontWeight) >= 600, "Guide lines or current heading emphasis are missing");
+      test.assert(guides.length >= 2 && [...outer.document.querySelectorAll(".outline-view .title")]
+        .every(node => outer.getComputedStyle(node).fontWeight === "400")
+        && parseFloat(outer.getComputedStyle(title).outlineWidth) > 1, "Missing guides, regular titles or visible selection ring");
       return { ...position, expandedDepth: 2, guideLines: guides.length, screenshot: await screenshot(mainHost, "v026-outline-main") };
     });
     await step("continuous outline guides, hover paths, wrapped headings and native arrow clicks", () => checkGuides(mainHost));
@@ -266,6 +345,7 @@ globalThis.HOST_RESULT = (async () => {
       test.assert(mainHost._internalReader._state.outline[0].expanded, "Real reading movement did not restore the path");
       return { repeats: 20, manualCollapsePreserved: true, movementRestored: true };
     });
+    await step("keyboard follows one branch without reflow, then hands back to the pointer", () => checkKeyboard(mainHost));
     await step("native outline search keeps ancestor context, pauses follow and resumes when cleared", async () => {
       await search(mainHost, "Main overview");
       const outer = mainHost._iframeWindow.wrappedJSObject;

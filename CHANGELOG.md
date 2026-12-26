@@ -2,6 +2,20 @@
 
 [English](#english) · [简体中文](#简体中文)
 
+## [0.3.6] · 2026-12-26
+
+### English
+
+- Selected PDF outline headings and their parent headings keep their usual font weight. The border and background still mark the selection, so long titles keep the same line breaks as you navigate.
+- Use the Up and Down arrow keys in the PDF outline or collection tree to highlight the path to the current row. The guides follow repeated key presses and scrolling, even with the pointer resting on another branch. Move the pointer to resume hover highlighting.
+- Fixed a case where clearing an outline search just after a jump could highlight the previous destination instead of the current reading position.
+
+### 简体中文
+
+- PDF 大纲的选中项及其上级标题不再加粗，保留选中框和底色。切换时长标题的换行和行高保持稳定。
+- 在 PDF 大纲和分类树中使用上下键时，引导线会高亮当前项的上级路径。长按或滚动时，高亮跟随当前项，停在其他分支上的鼠标不会干扰。移动鼠标即可恢复悬停高亮。
+- 修复大纲跳转后立即搜索、清空搜索时可能重新高亮旧目标的问题。清空搜索后，大纲会跟随当前阅读位置。
+
 ## [0.3.5] · 2026-12-26
 
 ### English

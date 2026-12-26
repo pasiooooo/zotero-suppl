@@ -261,11 +261,28 @@
         reader._updateState({ outline: reader._state.outline });
       }
     });
-    let selectionEvent, navigation;
+    let selectionEvent, navigation, keyboardTree;
+    function clearKeyboardPath() {
+      if (!keyboardTree) return;
+      keyboardTree.removeAttribute("data-suppl-outline-keyboard");
+      keyboardTree.removeEventListener("pointermove", clearKeyboardPath, true);
+      keyboardTree.removeEventListener("focusout", clearKeyboardPath, true);
+      keyboardTree = null;
+    }
     function captureSelection(event) {
       const pointer = event.type === "pointerdown";
       const selecting = (pointer || event.key === "ArrowUp" || event.key === "ArrowDown")
         && event.target?.closest?.(pointer ? "#outlineView .title" : "#outlineView");
+      // React owns .active. Let CSS follow it, even if a stationary pointer
+      // hovers a different branch while the sidebar scrolls.
+      if (pointer) clearKeyboardPath();
+      else if (selecting && selecting !== keyboardTree) {
+        clearKeyboardPath();
+        keyboardTree = selecting;
+        keyboardTree.setAttribute("data-suppl-outline-keyboard", "1");
+        keyboardTree.addEventListener("pointermove", clearKeyboardPath, true);
+        keyboardTree.addEventListener("focusout", clearKeyboardPath, true);
+      }
       selectionEvent = selecting ? event : null;
       if (!selecting && navigation && !event.target?.closest?.("#outlineView")) navigation.interrupted = true;
     }
@@ -303,6 +320,7 @@
     }
 
     function syncToolbar() {
+      if (keyboardTree && !keyboardTree.isConnected) clearKeyboardPath();
       const search = root.document?.querySelector?.("#sidebarContainer .sidebar-toolbar .end > .search-box");
       if (!search) { button?.remove(); button = null; return; }
       if (!button || button.parentNode !== search.parentNode) {
@@ -422,6 +440,9 @@
         else releaseNavigation();
       }
       const searching = Boolean(state.outlineQuery);
+      // Search freezes the path itself. On clear, follow the current page,
+      // even when the preceding keyboard jump had not finished scrolling.
+      if (searching && !previous.outlineQuery) releaseNavigation();
       if (previous.outlineQuery && !searching) resumePending = true;
       const resuming = resumePending && own(patch, "outline") && !index.entries.some(entry => own(entry.item, "expandedBak"));
       if (resuming) resumePending = false;
@@ -498,6 +519,7 @@
       if (!active) return;
       active = false; generation++;
       releaseNavigation();
+      clearKeyboardPath();
       root.document?.removeEventListener?.("pointerdown", captureSelection, true);
       root.document?.removeEventListener?.("keydown", captureSelection, true);
       observer?.disconnect(); button?.remove(); button = null;

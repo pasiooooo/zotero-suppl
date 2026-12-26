@@ -39,15 +39,15 @@
     return rows.sort((a, b) => a.index - b.index);
   }
 
-  // Work backwards from the pointer. A shallower row is the parent, while
+  // Work backwards from the target. A shallower row is the parent, while
   // siblings and their descendants merely carry the vertical line through.
   // No scan of offscreen collections is needed, even for a very long branch.
-  function threadPath(rows, hovered) {
+  function threadPath(rows, target) {
     const path = new Map();
-    let level = rows[hovered]?.level;
+    let level = rows[target]?.level;
     if (!(level >= 3)) return path;
-    path.set(hovered, "end");
-    for (let i = hovered - 1; i >= 0 && level > 2; i--) {
+    path.set(target, "end");
+    for (let i = target - 1; i >= 0 && level > 2; i--) {
       const row = rows[i];
       if (row.index + 1 !== rows[i + 1].index || row.level < level - 1) break;
       if (row.level === level - 1) {
@@ -68,8 +68,8 @@
     elem.style.removeProperty("--suppl-tree-pass");
   }
 
-  function paint(rows, hit, view) {
-    const path = threadPath(rows, rows.findIndex(row => row.elem === hit));
+  function paint(rows, target, view) {
+    const path = threadPath(rows, target);
     for (let i = 0; i < rows.length; i++) {
       const { elem, level, index } = rows[i];
       if (level < 2) {
@@ -103,24 +103,48 @@
   function install(container, libraryView) {
     const doc = container?.ownerDocument, win = doc?.defaultView;
     if (!win?.MutationObserver || !win.requestAnimationFrame) return null;
-    let frame = null, pointer = null, active = true;
+    let frame = null, pointer = null, keyboard = false, active = true;
     const render = () => {
       frame = null;
       if (!active) return;
-      // The element under a stationary pointer changes on scroll and on
-      // collapse/filter, even if the browser dispatches no new mouseover.
-      const hit = pointer && doc.elementFromPoint(pointer.x, pointer.y)?.closest(ROW);
-      paint(visibleRows(container), hit, libraryView?.collectionsView);
+      const rows = visibleRows(container), view = libraryView?.collectionsView;
+      // Read the native focus after Zotero has skipped filtered rows and
+      // recycled its DOM. In pointer mode, hit-test again after each scroll.
+      const focused = keyboard && view?.selection?.focused;
+      const hit = !keyboard && pointer && doc.elementFromPoint(pointer.x, pointer.y)?.closest(ROW);
+      const target = rows.findIndex(row => keyboard ? row.index === focused : row.elem === hit);
+      paint(rows, target, view);
     };
     const schedule = () => {
       if (active && frame === null) frame = win.requestAnimationFrame(render);
     };
     const move = event => {
+      // Scrolling a new row under the pointer can fire mouseover by itself.
+      if (keyboard && (event.type === "mouseover" || (event.type === "mousemove"
+        && pointer?.x === event.clientX && pointer?.y === event.clientY))) return;
+      keyboard = false;
       pointer = { x: event.clientX, y: event.clientY };
       schedule();
     };
     const leave = () => { pointer = null; schedule(); };
-    const observer = new win.MutationObserver(schedule);
+    const navigate = event => {
+      if (event.altKey || event.isComposing || !["ArrowUp", "ArrowDown"].includes(event.key)
+        || !event.target?.matches?.(".virtualized-table, " + ROW)) return;
+      keyboard = true;
+      schedule();
+    };
+    const blur = () => {
+      if (!keyboard) return;
+      keyboard = false;
+      schedule();
+    };
+    const observer = new win.MutationObserver(() => {
+      if (!keyboard) return schedule();
+      // Zotero applies arrow selection in its own animation frame. Paint
+      // the resulting batch of row changes before that frame is presented.
+      if (frame !== null) win.cancelAnimationFrame(frame);
+      render();
+    });
     const releaseStyle = useStylesheet(doc);
     const restore = () => {
       if (!active) return;
@@ -129,7 +153,10 @@
       if (frame !== null) win.cancelAnimationFrame(frame);
       container.removeEventListener("mouseover", move);
       container.removeEventListener("mousemove", move);
+      container.removeEventListener("mousedown", move, true);
       container.removeEventListener("mouseleave", leave);
+      container.removeEventListener("keydown", navigate, true);
+      container.removeEventListener("focusout", blur, true);
       container.removeEventListener("scroll", schedule, true);
       container.removeAttribute("data-suppl-collection-tree");
       for (const elem of container.querySelectorAll("[data-suppl-tree-line]")) clearRow(elem);
@@ -139,9 +166,12 @@
       container.setAttribute("data-suppl-collection-tree", "1");
       container.addEventListener("mouseover", move);
       container.addEventListener("mousemove", move);
+      container.addEventListener("mousedown", move, true);
       container.addEventListener("mouseleave", leave);
+      container.addEventListener("keydown", navigate, true);
+      container.addEventListener("focusout", blur, true);
       container.addEventListener("scroll", schedule, { capture: true, passive: true });
-      observer.observe(container, { childList: true, subtree: true, attributeFilter: ["id", "aria-level", "role"] });
+      observer.observe(container, { childList: true, subtree: true, attributeFilter: ["id", "aria-level", "role", "aria-activedescendant"] });
       render();
       return restore;
     } catch (error) {
