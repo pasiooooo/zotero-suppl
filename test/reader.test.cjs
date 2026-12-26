@@ -1408,6 +1408,25 @@ test("an already selected outline loads on the replacement PDF view without swit
   await service.shutdown({ reload: false });
 });
 
+test("quitting from the outline accepts Zotero 11's synchronous setSidebarView after restoring MAIN", async () => {
+  const { service, host, main, supplement, internal } = hostFixture();
+  outlineFixture(internal);
+  internal._state.sidebarView = "outline";
+  const reload = internal.reload;
+  let opened = 0;
+  internal.reload = function () {
+    reload.call(this);
+    this._primaryView.setSidebarView = name => {
+      assert.equal(name, "outline");
+      opened++;
+    };
+  };
+  await service.open(host, [main, supplement]);
+  await service.shutdown({ reload: true });
+  assert.equal(service.sessions.size, 0);
+  assert.equal(opened, 2);
+});
+
 test("restoring MAIN reloads its original outline and ignores a discarded native view response", async () => {
   const { service, host, main, supplement, internal, readerRealmResets } = hostFixture();
   const requests = outlineFixture(internal);

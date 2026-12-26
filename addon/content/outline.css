@@ -6,7 +6,11 @@
   --suppl-outline-current: color-mix(in srgb, var(--accent-blue50, Highlight) 13%, transparent);
 }
 .outline-view ul li > .item { position: relative; }
-.outline-view ul li > .item > .title { border-radius: 4px; }
+.outline-view ul li > .item > .title {
+  min-inline-size: 0;
+  overflow-wrap: anywhere;
+  border-radius: 4px;
+}
 .outline-view ul li > .item.active > .title {
   background: var(--suppl-outline-current);
   font-weight: 650;

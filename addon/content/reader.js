@@ -335,7 +335,7 @@
         this.pendingLoad = false;
         this.resolveReady(this);
         if (this.internal._state.sidebarView === "outline") {
-          this.internal._primaryView.setSidebarView("outline").catch(error => {
+          Promise.resolve(this.internal._primaryView.setSidebarView("outline")).catch(error => {
             if (!this.closed && generation === this.loadGeneration) this.error(error);
           });
         }
@@ -692,7 +692,8 @@
               view._onSetOutline = outline => {
                 if (!host._isUninitialized && internal._primaryView === view) return onSetOutline(outline);
               };
-              view.setSidebarView("outline").catch(error => {
+              // Zotero 11's native PDF view returns void. Older views can return a promise.
+              Promise.resolve(view.setSidebarView("outline")).catch(error => {
                 if (!host._isUninitialized && internal._primaryView === view) Zotero.logError(error);
               });
             }

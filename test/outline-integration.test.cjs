@@ -47,7 +47,10 @@ test("outline tracking covers existing and new PDF readers independently of mate
   await new Promise(resolve => setImmediate(resolve));
   assert.equal(installed.length, 3);
   assert.equal(app.outlineReaders.size, 3);
-  assert.ok(scripts.every(({ uri }) => uri === "file:///addon/content/outline.js"));
+  for (const { outer } of [mainOnly, unmanaged, standalone]) {
+    assert.deepEqual(scripts.filter(script => script.outer === outer).map(script => script.uri),
+      ["file:///addon/content/outline-titles.js", "file:///addon/content/outline.js"]);
+  }
   assert.ok(installed.every(({ styleText }) => styleText === ".outline-view { color: blue; }"));
   await app.enhanceOutline(mainOnly);
   assert.equal(installed.length, 3, "the open and toolbar callbacks share one installation");

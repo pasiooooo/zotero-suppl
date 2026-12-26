@@ -343,6 +343,95 @@ test("current position uses matching live PDF coordinates and never another page
   assert.equal(Outline.currentPosition({}, null), null);
 });
 
+test("continuous PDF tracking follows a rounded viewport top even when the next page is more visible", () => {
+  const viewer = { scrollMode: 0, spreadMode: 0, _location: { pageNumber: 6, top: 61 } };
+  const view = { _iframeWindow: { PDFViewerApplication: { pdfViewer: viewer } } };
+  const stats = { pageIndex: 6 }, delayed = { pageIndex: 6, top: 420 };
+  const index = Outline.buildIndex([heading("Before", 5, 641), heading("End of page", 5, 60.45), heading("Next", 6, 500)]);
+  const live = Outline.currentPosition(stats, delayed, view);
+  assert.deepEqual(live, { pageIndex: 5, y: 61 });
+  assert.deepEqual(Outline.findPath(index, live), [1]);
+  assert.deepEqual(Outline.findPath(index, { pageIndex: 5, y: 60.8 }), [0]);
+  assert.deepEqual(Outline.findPath(index, { pageIndex: 6, y: 501 }), [1]);
+  assert.deepEqual(Outline.currentPosition({ ...stats, top: 160 }, delayed, view), { pageIndex: 6, y: 160 });
+  viewer.spreadMode = 1;
+  assert.deepEqual(Outline.currentPosition(stats, delayed, view), { pageIndex: 6, y: 420 });
+  viewer.spreadMode = 0; viewer.scrollMode = 1;
+  assert.deepEqual(Outline.currentPosition(stats, delayed, view), { pageIndex: 6, y: 420 });
+});
+
+test("a disjoint right column does not take over halfway down the left column", () => {
+  const section = (x, y) => ({ items: [], location: { position: { pageIndex: 1, rects: [[x, y - 9, x + 175, y]] } } });
+  const index = Outline.buildIndex([section(40, 676.6), section(40, 240.4), section(320, 356), section(320, 331), heading("Next", 2, 580)]);
+  assert.deepEqual(Outline.findPath(index, { pageIndex: 1, y: 339 }), [0]);
+  assert.deepEqual(Outline.findPath(index, { pageIndex: 1, y: 241 }), [1]);
+  assert.deepEqual(Outline.findPath(index, { pageIndex: 1, y: 339 }, [2]), [2]);
+  assert.deepEqual(Outline.findPath(index, { pageIndex: 1, y: 220 }, [2]), [3]);
+  assert.deepEqual(Outline.findPath(index, { pageIndex: 1, y: 450 }, [3]), [0]);
+  assert.deepEqual(Outline.findPath(index, { pageIndex: 2, y: 732 }), [3]);
+  assert.deepEqual(Outline.findPath(index, { pageIndex: 2, y: 501 }), [4]);
+  const below = Outline.buildIndex([section(40, 200), section(320, 400), section(40, 90)]);
+  assert.deepEqual(Outline.findPath(below, { pageIndex: 1, y: 88 }), [2]);
+  assert.deepEqual(Outline.findPath(below, { pageIndex: 1, y: 88 }, [1]), [2]);
+});
+
+test("mouse and keyboard picks survive intermediate stats, retarget immediately and release on scroll or user input", () => {
+  const handlers = new Map(), document = {
+    addEventListener: (type, handler) => handlers.set(type, handler),
+    removeEventListener: type => handlers.delete(type)
+  }, scope = { document };
+  vm.runInNewContext(fs.readFileSync(require.resolve("../addon/content/outline.js"), "utf8"), scope);
+  const tree = [heading("First", 0, 700), heading("Middle", 0, 400), heading("Last", 0, 120)];
+  const { reader, move } = readerFor(tree, { top: 650 });
+  const view = reader._primaryView, viewer = view._iframeWindow.PDFViewerApplication.pdfViewer;
+  const container = viewer.container = Object.assign(new EventTarget(), { scrollTop: 0, scrollLeft: 0 });
+  view._iframeWindow = Object.assign(new EventTarget(), view._iframeWindow);
+  const listeners = new Set();
+  for (const target of [document, container, view._iframeWindow]) {
+    for (const method of ["addEventListener", "removeEventListener"]) {
+      const original = target[method].bind(target);
+      target[method] = (name, callback, opts) => {
+        if (method === "addEventListener") listeners.add(callback); else listeners.delete(callback);
+        return original(name, callback, opts);
+      };
+    }
+  }
+  const restore = scope.SupplOutline.install(reader);
+  const path = () => reader._state.primaryViewStats.outlinePath;
+  const pick = (index, key) => {
+    const target = { closest: selector => selector === (key ? "#outlineView" : "#outlineView .title") };
+    const event = { type: key ? "keydown" : "pointerdown", key, target, eventPhase: 1 };
+    handlers.get(event.type)(event);
+    clearActive(tree); tree[index].active = true;
+    reader._updateState({ outline: [...tree] });
+    event.eventPhase = 0;
+  };
+  pick(2);
+  const selected = path();
+  assert.equal(selected[0], 2);
+  for (const top of [610, 530, 395, 305, 185]) {
+    move(0, top); assert.strictEqual(path(), selected); assert.equal(tree[2].active, true);
+  }
+  pick(1, "ArrowUp");
+  move(0, 150); assert.equal(path()[0], 1, "the new pick must supersede the old destination");
+  container.scrollTop = 325; container.dispatchEvent(new Event("scrollend"));
+  move(0, 401); assert.equal(path()[0], 1);
+  container.scrollTop += 400; move(0, 119); assert.equal(path()[0], 2);
+  pick(0); move(0, 199); assert.equal(path()[0], 0);
+  view._iframeWindow.dispatchEvent(new Event("wheel"));
+  move(0, 302); assert.equal(path()[0], 1);
+  const steady = path();
+  move(0, 245); assert.strictEqual(path(), steady, "scrolling within a heading should not re-run the native activation effect");
+  pick(1);
+  handlers.get("pointerdown")({ type: "pointerdown", target: { closest: () => null } });
+  move(0, 100); assert.equal(path()[0], 2, "a toolbar page jump should also cancel a no-op selection");
+  pick(0);
+  reader._updateState({ outline: [heading("Other", 0, 500), heading("New", 0, 360)] });
+  assert.equal(path()[0], 1, "a replaced document must not inherit an in-flight pick");
+  restore();
+  assert.equal(listeners.size, 0);
+});
+
 test("install expands ancestors before the native update and keeps receiver, extra arguments, result and source stats", () => {
   const leaf = heading("Leaf", 0, 700), child = heading("Child", 0, 750, [leaf]), parent = heading("Parent", 0, 800, [child]);
   const fixture = readerFor([parent], { top: 650 }), restore = Outline.install(fixture.reader);

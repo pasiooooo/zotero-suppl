@@ -487,6 +487,7 @@
         };
         outer.addEventListener("unload", entry.unload);
         // Reader state and React share this realm; load the enhancer alongside them.
+        loadSubScript(this.rootURI + "content/outline-titles.js", outer);
         loadSubScript(this.rootURI + "content/outline.js", outer);
         this.outlineStyle ??= Zotero.File.getContentsFromURL(this.rootURI + "content/outline.css");
         const options = Components.utils.cloneInto({

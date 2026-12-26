@@ -2,6 +2,20 @@
 
 [English](#english) · [简体中文](#简体中文)
 
+## [0.3.5] · 2026-12-26
+
+### English
+
+- Cleaned up stray spaces and awkward line breaks in Chinese headings detected by Zotero. Suppl checks the text layout before hiding inline variables mistaken for headings or restoring a formula in empty parentheses. The PDF and its bookmarks stay unchanged.
+- Selecting a PDF outline entry by mouse or keyboard now keeps it highlighted through the jump. Tracking uses the top of the visible page and accounts for rounded positions and two-column layouts.
+- Fixed an error that could prevent Zotero 11 from quitting while the outline was open in continuous reading.
+
+### 简体中文
+
+- 清理 Zotero 自动识别的中文标题中多余的空格，改善长标题换行。根据正文位置核实后，隐藏被误识别为小节的行内变量，并补回标题空括号里遗漏的公式。原始 PDF 和书签保持不变。
+- 用鼠标或键盘选择 PDF 大纲条目后，跳转过程中保持目标高亮。滚动跟随按视口顶部定位，修复坐标取整、跨页和双栏排版导致的错选。
+- 修复 Zotero 11 在连续阅读中打开大纲时可能无法正常退出的问题。
+
 ## [0.3.4] · 2026-12-26
 
 ### English

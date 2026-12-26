@@ -16,7 +16,7 @@ FILES = {
 } | {"content/" + name for name in (
     "app.js", "collection-tree.css", "collection-tree.js", "files.js", "icon.svg", "l10n.js", "library.js", "library.xhtml",
     "menu-export.svg", "menu-library.svg", "menu-manage.svg",
-    "model.js", "outline.css", "outline.js", "pdf-sequence.js", "prefs.js",
+    "model.js", "outline.css", "outline-titles.js", "outline.js", "pdf-sequence.js", "prefs.js",
     "prefs.xhtml", "reader.js", "role-icons.svg", "sdt-sequence.js",
     "ui.css", "ui.js",
 )}

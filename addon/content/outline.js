@@ -39,9 +39,29 @@
       const page = index.pages.get(pageIndex);
       page.deepest = deeper(page.deepest, entry);
       if (y === undefined) page.unknown = deeper(page.unknown, entry);
-      else page.anchors.set(y, deeper(page.anchors.get(y), entry));
+      else {
+        // A later heading above the preceding one in a disjoint right column
+        // starts a new reading flow. Sorting both columns by Y reverses sections.
+        const rect = entry.item.location?.position?.rects?.[0], prev = page.lastRect;
+        if (!page.right && prev && rect && y > page.lastY && rect[0] >= prev[2] && rect[0] - prev[0] > 72
+          && prev[2] > prev[0] && rect[2] > rect[0]) {
+          page.right = new Map();
+          page.leftBottom = page.lastY;
+          page.rightPaths = new Set();
+        }
+        const anchors = page.right || page.anchors;
+        anchors.set(y, deeper(anchors.get(y), entry));
+        // A later heading below both columns is reachable by ordinary vertical scrolling.
+        if (page.right && y < page.leftBottom) page.anchors.set(y, deeper(page.anchors.get(y), entry));
+        page.rightPaths?.add(entry.path.join("."));
+        page.lastRect = rect; page.lastY = y;
+      }
     }
-    for (const page of index.pages.values()) page.anchors = [...page.anchors].sort((a, b) => b[0] - a[0]);
+    for (const page of index.pages.values()) {
+      page.anchors = [...page.anchors].sort((a, b) => b[0] - a[0]);
+      if (page.right) page.right = [...page.right].sort((a, b) => b[0] - a[0]);
+      page.last = (page.right || page.anchors).at(-1)?.[1] || page.unknown;
+    }
     index.pageNumbers = [...index.pages.keys()].sort((a, b) => a - b);
     return index;
   }
@@ -86,7 +106,7 @@
     return true;
   }
 
-  function findPath(index, position) {
+  function findPath(index, position, previous) {
     if (!position || !Number.isInteger(position.pageIndex) || position.pageIndex < 0) return null;
     const pages = index.pageNumbers;
     let low = 0, high = pages.length;
@@ -96,19 +116,23 @@
     }
     let pageNumber = low - 1;
     if (pageNumber < 0) return null;
-    let page = index.pages.get(pages[pageNumber]);
-    if (!Number.isFinite(position.y) && pages[pageNumber] === position.pageIndex) return page.deepest?.path || null;
-    const y = pages[pageNumber] === position.pageIndex ? position.y : -Infinity;
-    low = 0; high = page.anchors.length;
+    const page = index.pages.get(pages[pageNumber]);
+    if (pages[pageNumber] !== position.pageIndex) return page.last?.path || null;
+    if (!Number.isFinite(position.y)) return page.deepest?.path || null;
+    // PDF.js reports the viewport top in whole points. Only bridge a fractional
+    // gap inside one point, never advance past an exact integer boundary.
+    const passed = Number.isInteger(position.y) ? y => Math.ceil(y) >= position.y : y => y >= position.y;
+    const anchors = page.right && passed(page.right[0][0]) && page.rightPaths.has(previous?.join("."))
+      ? page.right : page.anchors;
+    low = 0; high = anchors.length;
     while (low < high) {
       const middle = (low + high) >>> 1;
-      if (page.anchors[middle][0] >= y) low = middle + 1; else high = middle;
+      if (passed(anchors[middle][0])) low = middle + 1; else high = middle;
     }
-    if (low) return page.anchors[low - 1][1].path;
+    if (low) return anchors[low - 1][1].path;
     if (page.unknown) return page.unknown.path;
     if (--pageNumber < 0) return page.anchors[0]?.[1].path || null;
-    page = index.pages.get(pages[pageNumber]);
-    return (page.anchors.at(-1)?.[1] || page.unknown)?.path || null;
+    return index.pages.get(pages[pageNumber]).last?.path || null;
   }
 
   function currentPosition(stats = {}, viewState = {}, view) {
@@ -121,7 +145,12 @@
     if (Number.isFinite(stats.top)) return { pageIndex, y: stats.top };
     const viewer = view?._iframeWindow?.PDFViewerApplication?.pdfViewer;
     const location = viewer?._location;
-    if (location?.pageNumber === pageIndex + 1 && Number.isFinite(location.top)) return { pageIndex, y: location.top };
+    // In vertical scrolling, currentPageNumber can already refer to the next
+    // (most visible) page. Always take page and top from the same live sample.
+    if (Number.isInteger(location?.pageNumber) && location.pageNumber > 0 && Number.isFinite(location.top)
+      && (location.pageNumber === pageIndex + 1 || (viewer.scrollMode === 0 && !viewer.spreadMode))) {
+      return { pageIndex: location.pageNumber - 1, y: location.top };
+    }
     return { pageIndex, y: viewState.pageIndex === pageIndex && Number.isFinite(viewState.top) ? viewState.top : undefined };
   }
 
@@ -227,6 +256,46 @@
     let active = true, generation = 0, index, baseView, pdfDocument, textDocument, resolvingGeneration = -1;
     let resumePending = false, activeKey, appliedDepth, button, observer, textOutline;
     const tracks = new Map();
+    const titles = root.SupplOutlineTitles?.create(reader, () => {
+      if (active && !root.closed && !reader._state?.outlineQuery && !resumePending) {
+        reader._updateState({ outline: reader._state.outline });
+      }
+    });
+    let selectionEvent, navigation;
+    function captureSelection(event) {
+      const pointer = event.type === "pointerdown";
+      const selecting = (pointer || event.key === "ArrowUp" || event.key === "ArrowDown")
+        && event.target?.closest?.(pointer ? "#outlineView .title" : "#outlineView");
+      selectionEvent = selecting ? event : null;
+      if (!selecting && navigation && !event.target?.closest?.("#outlineView")) navigation.interrupted = true;
+    }
+    function releaseNavigation() {
+      try { navigation?.detach(); } catch (_) { /* The PDF iframe may have been destroyed on reload. */ }
+      navigation = null;
+    }
+    function selectEntry(entry, view) {
+      releaseNavigation();
+      const win = view?._iframeWindow;
+      const container = win?.PDFViewerApplication?.pdfViewer?.container || view?._iframeDocument?.scrollingElement;
+      const events = ["wheel", "pointerdown", "keydown"];
+      const interrupt = () => { lock.interrupted = true; };
+      const settled = () => { lock.end = [container.scrollTop, container.scrollLeft]; };
+      const lock = navigation = {
+        entry, view, until: Date.now() + 1500,
+        detach() {
+          for (const type of events) win?.removeEventListener?.(type, interrupt, true);
+          container?.removeEventListener?.("scrollend", settled);
+        },
+        holds(signature) {
+          if (this.end && (this.end[0] !== container.scrollTop || this.end[1] !== container.scrollLeft)) return false;
+          if ((this.interrupted || Date.now() > this.until) && this.signature !== signature) return false;
+          this.signature = signature;
+          return true;
+        }
+      };
+      for (const type of events) win?.addEventListener?.(type, interrupt, true);
+      container?.addEventListener?.("scrollend", settled, { once: true });
+    }
     let style;
     if (styleText && root.document?.head) {
       style = root.document.createElement("style"); style.textContent = styleText;
@@ -285,6 +354,12 @@
       if (changed) {
         baseView = view; pdfDocument = document; textDocument = view?._iframeDocument; generation++;
         tracks.clear(); index = buildIndex(outline);
+        if (navigation) {
+          const location = navigation.entry.item.location;
+          const entry = view === navigation.view && index.entries.find(candidate => candidate.item.location === location);
+          if (entry) navigation.entry = entry;
+          else releaseNavigation();
+        }
       }
       index.outline = outline;
       return changed;
@@ -329,7 +404,23 @@
           state.outline = desired; patch = { ...patch, outline: desired };
         }
       } else if (!overlay) textOutline = undefined;
+      if (titles && !state.outlineQuery && (!index || state.outline !== index.outline || own(patch, "outline"))
+        && (!resumePending || !index.entries.some(entry => own(entry.item, "expandedBak")))) {
+        const displayed = titles.present(state.outline);
+        if (displayed !== state.outline) {
+          state.outline = displayed;
+          patch = { ...patch, outline: displayed };
+        }
+      }
       const changed = ensureIndex(state, patch, primary);
+      // Native OutlineView marks its item active synchronously, before navigating.
+      // Only a real selection owns this transition, never a toggle or a React echo.
+      if (own(patch, "outline") && selectionEvent?.eventPhase) {
+        selectionEvent = null;
+        const entry = index.entries.find(candidate => candidate.item.active);
+        if (entry?.item.location) selectEntry(entry, baseView);
+        else releaseNavigation();
+      }
       const searching = Boolean(state.outlineQuery);
       if (previous.outlineQuery && !searching) resumePending = true;
       const resuming = resumePending && own(patch, "outline") && !index.entries.some(entry => own(entry.item, "expandedBak"));
@@ -360,25 +451,30 @@
         const view = reader._getActiveView?.(isPrimary) || (isPrimary ? reader._primarySDTView || reader._primaryView : reader._secondarySDTView || reader._secondaryView);
         const viewState = state[statsKey.replace("Stats", "State")] || {};
         const text = textPath(index, view, isActive), position = text ? null : currentPosition(stats, viewState, view);
-        let path = text ? text.path : findPath(index, position);
+        const last = tracks.get(statsKey);
+        let path = text ? text.path : findPath(index, position, last?.path);
         const nativeFallback = !text && !index.pageNumbers.length && itemsForPath(state.outline, stats.outlinePath);
         if (nativeFallback) path = stats.outlinePath;
         const signature = (text ? text.signature : position ? `${position.pageIndex}:${position.y ?? ""}` : "unknown")
           + (nativeFallback ? ":native:" + path.join(".") : "");
-        const last = tracks.get(statsKey);
-        const moved = !last || last.signature !== signature || (isActive && focusChanged)
-          || Boolean(path?.join(".") !== last.path?.join("."));
-        if (!moved) path = depthApplied && path ? [...path] : last.path;
-        else if (path) path = [...path];
+        if (isActive && navigation) {
+          if (navigation.holds(signature)) path = navigation.entry.path;
+          else releaseNavigation();
+        }
+        const samePath = last && path?.join(".") === last.path?.join(".");
+        const moved = !samePath || last.signature !== signature || (isActive && focusChanged);
+        let expanded = false;
         // An explicit outline update owns its expansion even if scroll stats are still queued.
-        if (isActive && moved && path && (!own(patch, "outline") || changed || depthApplied || resuming)) {
+        if (isActive && moved && path && !navigation && (!own(patch, "outline") || changed || depthApplied || resuming)) {
           const items = itemsForPath(state.outline, path);
           if (items) {
-            let expanded = false;
             for (const item of items.slice(0, -1)) if (!item.expanded) { item.expanded = true; expanded = true; }
             if (expanded) put("outline", [...state.outline]);
           }
         }
+        // OutlineView's effect depends on array identity and schedules a sidebar scroll.
+        if (samePath && !expanded && !depthApplied && !focusChanged && !resuming) path = last.path;
+        else if (path) path = [...path];
         tracks.set(statsKey, { signature, path });
         if (stats.outlinePath !== path) put(statsKey, { ...stats, outlinePath: path });
       }
@@ -401,16 +497,26 @@
     const restore = () => {
       if (!active) return;
       active = false; generation++;
+      releaseNavigation();
+      root.document?.removeEventListener?.("pointerdown", captureSelection, true);
+      root.document?.removeEventListener?.("keydown", captureSelection, true);
       observer?.disconnect(); button?.remove(); button = null;
       try { style?.remove(); } catch (_) {}
       if (reader._updateState === wrapped) {
         if (descriptor) Object.defineProperty(reader, "_updateState", descriptor); else delete reader._updateState;
       }
       installs.delete(reader);
+      if (titles && !root.closed) {
+        if (reader._baseViewOutline) reader._baseViewOutline = titles.original(reader._baseViewOutline);
+        const outline = titles.original(reader._state?.outline);
+        if (outline !== reader._state?.outline) reader._updateState({ outline });
+      }
     };
     restore.refresh = () => { if (active && !root.closed) { reader._updateState({}); syncToolbar(); } };
     installs.set(reader, restore);
     try {
+      root.document?.addEventListener?.("pointerdown", captureSelection, true);
+      root.document?.addEventListener?.("keydown", captureSelection, true);
       if (root.MutationObserver && root.document?.body) {
         observer = new root.MutationObserver(() => { if (active && !root.closed) syncToolbar(); });
         observer.observe(root.document.body, { childList: true, subtree: true });
