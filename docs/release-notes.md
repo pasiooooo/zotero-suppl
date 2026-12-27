@@ -4,6 +4,8 @@
 
 Use `CHANGELOG.md` as the source for GitHub Releases. The title is **Zotero Suppl vX.Y.Z**. The body starts at `### English` and ends before the next level-two heading. Keep tags, binaries, release dates and checksums intact when correcting published text.
 
+On pushes to `main` and on pull requests, [CI / verify](../.github/workflows/ci.yml) runs the tests and checks the built XPI with read-only repository permissions. Pushing a version tag starts the separate [release workflow](../.github/workflows/release.yml).
+
 ## Write an entry
 
 1. Collect unreleased changes under `## [Unreleased]`. At release time, add the dated section below it, newest first. Add a `[X.Y.Z]: https://github.com/pasiooooo/zotero-suppl/releases/tag/vX.Y.Z` reference near the top of the file.
@@ -40,6 +42,8 @@ Run `npm run build` and review `dist/release-notes.md`. Explain any changes to a
 ```
 
 ## 编写规则
+
+推送 `main` 或提交拉取请求时，[CI / verify](../.github/workflows/ci.yml) 使用仓库只读权限运行测试并校验构建出的 XPI。推送版本标签会触发独立的[发布工作流](../.github/workflows/release.yml)。
 
 以 `CHANGELOG.md` 为唯一正文来源，标题统一用 **Zotero Suppl vX.Y.Z**。待发布内容放在 `Unreleased` 下，发布时补齐版本、日期和文件顶部的版本链接，最新版本在前。GitHub 正文从 `### English` 开始，到下一个二级标题前结束。纠正文案时保留原标签、附件、发布日期和校验值。
 
