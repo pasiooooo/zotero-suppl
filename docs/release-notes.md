@@ -53,6 +53,16 @@ Run `npm run build` and review `dist/release-notes.md`. Explain any changes to a
 
 运行 `npm run build` 后查看 `dist/release-notes.md`。自动识别、重命名、标签或阅读进度有变化时，说明对已有附件的影响。XPI 包含文档，已发布版本保留原包和更新哈希。详见[打包说明](../CONTRIBUTING.md)。
 
+## Before committing or publishing
+
+Keep repeatable checks and shareable examples in `docs/`. Use synthetic fixtures in tests. Store private plans, real papers, library exports, profiles, screenshots from personal accounts and raw run logs outside the checkout, even in a private repository. Review images and release attachments by hand.
+
+Run `node scripts/check-public.mjs --staged` to inspect the staged changes, or omit `--staged` to check every tracked file in the index as CI does. To enable the local check on each commit, run `git config --local core.hooksPath .githooks` in a fresh clone. If you already use hooks, integrate the check into your existing hook.
+
+## 提交和发布前
+
+`docs/` 保留可复用的操作和验证步骤，测试优先使用合成数据。私人计划、真实论文、文库导出、用户配置、个人账号截图和原始日志都存放在仓库外。私有仓库采用相同标准。运行 `node scripts/check-public.mjs --staged` 检查已暂存的改动。省略 `--staged` 可检查完整暂存快照。图片、研究语境和发布附件仍需人工复核。
+
 ## References
 
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) · [GitHub release notes](https://docs.github.com/en/repositories/releasing-projects-on-github/automatically-generated-release-notes)
