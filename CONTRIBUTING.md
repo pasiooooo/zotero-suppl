@@ -13,7 +13,7 @@ npm run verify
 
 `verify` 会依次检查 JavaScript 语法、版本和插件清单，运行 Node 测试与打包回归，构建 XPI 并核对 `update.json`。缺少本地 Zotero 阅读器与结构化文本样本时，三项原生 SDT 测试会明确跳过。报告测试结果时请注明跳过项。
 
-修改 `addon/`、`README.md`、`CHANGELOG.md` 或 `LICENSE` 会改变包的哈希。开发期间可单独运行 `npm test` 和 `npm run build`。准备提交这些改动时，按文末步骤刷新清单并检查差异。已发布的版本应保留原文件，发布新包时递增版本。
+没有归档输入的版本，修改 `addon/`、`README.md`、`CHANGELOG.md` 或 `LICENSE` 会改变包的哈希。开发期间可单独运行 `npm test` 和 `npm run build`。准备提交这些改动时，按文末步骤刷新清单并检查差异。已发布的版本应保留原文件，发布新包时递增版本。
 
 ## 复现问题
 
@@ -57,6 +57,12 @@ python test/invariants.py
 ```
 
 `test/invariants.py` 对每条性质先检查前提可满足，再求解结论的否定。23 条 I 类性质在各自前提下应得到无解，15 条 C 类用例应给出预期反例。编号保留历史值，部分不连续。模型使用数学整数与布尔状态，显式约束安全编号、页码范围、事务步骤和缓存条件。它们由人工编写，不覆盖所有 JavaScript 分支、异步交错、文件系统和宿主事务行为。
+
+## 已发布版本的文档
+
+[发布说明规范](docs/release-notes.md)适用于根目录的 `CHANGELOG.md`。构建始终从这里提取 `dist/release-notes.md`。如果同一版本的 XPI 已发布，事后更正文案时要保持安装包字节和 `update.json` 不变。
+
+`packaging/v0.3.6/` 的两个 `.md.in` 文件是 0.3.6 已发布 XPI 中的文档原件，仅供复现该版本。请勿编辑。只有当前版本存在同名归档目录时，打包才会使用这两份输入，并拒绝缺失文件或链接。新版本默认使用根目录文档。`test/build.py` 的 B4 覆盖已归档文档与发布正文分开读取的情形。
 
 ## 准备发行包
 

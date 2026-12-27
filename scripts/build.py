@@ -41,6 +41,16 @@ if os.environ.get("GITHUB_REF_TYPE") == "tag" and os.environ.get("GITHUB_REF_NAM
     raise SystemExit("Release tag does not match version")
 
 changelog = sources["CHANGELOG.md"].read_text(encoding="utf-8")
+# A published XPI includes its original documents byte for byte. Later edits
+# still feed the release page. New versions use the current files by default.
+archive_docs = ROOT / "packaging" / f"v{version}"
+if archive_docs.is_dir():
+    for name in ("README.md", "CHANGELOG.md"):
+        archived = archive_docs / (name + ".in")
+        if not archived.is_file() or archived.resolve() != archived or archived.is_symlink():
+            raise SystemExit(f"Missing or linked package input: {name}")
+        sources[name] = archived
+
 match = re.search(r"^## \[" + re.escape(version) + r"\][^\n]*\n(.*?)(?=^## |\Z)", changelog, re.M | re.S)
 if not match or not match.group(1).strip():
     raise SystemExit("Missing release notes in CHANGELOG.md")

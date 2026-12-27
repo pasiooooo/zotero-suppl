@@ -45,6 +45,8 @@ with tempfile.TemporaryDirectory() as directory:
         expected = {file.relative_to(work / 'addon').as_posix() for file in (work / 'addon').rglob('*') if file.is_file()}
         expected.update({'LICENSE', 'README.md', 'CHANGELOG.md'})
         assert sorted(package.namelist()) == sorted(expected)
+        for name in ('README.md', 'CHANGELOG.md'):
+            assert package.read(name) == (work / name).read_bytes()
         assert all(item.compress_type == zipfile.ZIP_STORED for item in package.infolist())
         print('B2: rejected unlisted input without changing the previous package')
 
@@ -61,3 +63,23 @@ with tempfile.TemporaryDirectory() as directory:
         assert 'export' in descriptions['en'].lower()
         assert '导出' in descriptions['zh_CN']
     print('B3: packaged plugin descriptions resolve in both Suppl languages')
+
+    # A live documentation correction must not change the released binary.
+    # For a version without archived inputs the ordinary build above still
+    # reads the root files. Exercise both paths with synthetic documents.
+    archived = work / 'packaging' / ('v' + manifest['version'])
+    archived.mkdir(parents=True)
+    for name in ('README.md', 'CHANGELOG.md'):
+        (archived / (name + '.in')).write_bytes(('published ' + name).encode())
+    notes = '### English\n\n- Corrected text.\n\n### 简体中文\n\n- 更正文案。\n'
+    (work / 'CHANGELOG.md').write_text(
+        f"## [{manifest['version']}] - 2026-01-01\n\n{notes}\n## [0.0.1]\n\nOlder notes.\n",
+        encoding='utf-8')
+    original = build(work, 3)
+    (work / 'README.md').write_bytes(b'new home page')
+    assert build(work, 0) == original
+    with zipfile.ZipFile(next((work / 'dist').glob('*.xpi'))) as package:
+        assert package.read('README.md') == b'published README.md'
+        assert package.read('CHANGELOG.md') == b'published CHANGELOG.md'
+    assert (work / 'dist/release-notes.md').read_text(encoding='utf-8') == notes
+    print('B4: archived package documents and live release notes remain independent')
